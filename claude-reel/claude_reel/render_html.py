@@ -442,8 +442,10 @@ THEME_HEAD_JS = """
     try {
       var v = localStorage.getItem(K);
       if (v === 'light' || v === 'dark') s = { slot: v };
-      else if (v) s = JSON.parse(v) || {};
+      else if (v) s = JSON.parse(v);
     } catch (e) {}
+    // Anything but a plain object (a stray "x", 1, true) starts over.
+    if (!s || typeof s !== 'object' || Array.isArray(s)) s = {};
     if (['auto', 'light', 'dark', 'pick'].indexOf(s.slot) < 0) s.slot = 'auto';
     if (T.light.indexOf(s.light) < 0) s.light = T.light[0];
     if (T.dark.indexOf(s.dark) < 0) s.dark = T.dark[0];
@@ -481,7 +483,8 @@ THEME_JS = """
     if ((e.key !== 't' && e.key !== 'T') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input, textarea, #reply')) return;
     e.preventDefault();
-    if (e.key === 'T') nextTheme(); else nextSlot();
+    // T needs Shift, as G and C do: with Caps Lock on, a plain t arrives as T.
+    if (e.key === 'T' && e.shiftKey) nextTheme(); else nextSlot();
   });
   paint();
 })();

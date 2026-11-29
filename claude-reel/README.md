@@ -37,8 +37,8 @@ remembered in the browser. `?` (or the rail's `?` button) shows each control's k
 keys that have no control, for a few seconds. `t` (or the button in the top bar) steps the theme slot: auto
 (follows the OS), light, dark, pick. Shift+T (or Shift+click) steps the theme in the slot:
 cream, Nord, Silk or Fantasy for light; ember, Dracula, Night or Synthwave for dark; any of
-the eight for pick. In auto it changes the side the OS is on, which is also what auto shows
-from then on. All of it is remembered. The six named themes are after
+them for pick. In auto it changes the side the OS is on, which is also what auto shows
+from then on. All of it is remembered. The named themes are after
 [daisyUI](https://daisyui.com/docs/themes/)'s, with each accent darkened or lightened to
 read as text. `/` finds text across every slide,
 folded chips included; Enter or `n` jumps to the next
