@@ -823,3 +823,16 @@ def test_an_image_in_a_tool_result_becomes_a_label_not_json(tmp_path):
     src.write_text("\n".join(json.dumps(r) for r in recs))
     html = render(curate(extract(src)))
     assert "[image · png · 1200×800 · 2 KB]" in html and "iVBOR" not in html
+
+
+def test_layout_fits_ios_safari(tmp_path):
+    html = render(curate(extract(_transcript(tmp_path))))
+    # Without viewport-fit=cover iOS reports every safe-area inset as 0, so the rail's
+    # home-indicator padding does nothing; 100vh alone puts the rail under Safari's toolbar.
+    assert "viewport-fit=cover" in html and "height: 100dvh" in html
+    assert "env(safe-area-inset-bottom)" in html
+    # iOS zooms into an input under 16px when it takes focus.
+    assert ".reply textarea, .find input { font-size: 16px; }" in html
+    # The phone rules come last in the stylesheet, or the base rules after them win.
+    css = html[html.index("<style>") : html.index("</style>")]
+    assert css.rindex("@media (pointer: coarse)") > css.index(".dens {") > css.index(".theme {")
