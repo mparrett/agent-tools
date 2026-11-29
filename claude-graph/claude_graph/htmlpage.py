@@ -27,11 +27,16 @@ _TEMPLATE = r"""<!doctype html>
   --bg: #fbfbfa; --fg: #1f2328; --muted: #6b7280; --rule: #e5e7eb; --panel: #ffffff;
   --span: #d1d5db; --hl: #111827; --sel: #2563eb;
 }
+/* The theme toggle sets data-theme; "auto" removes it and the OS preference decides. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #111315; --fg: #e6e6e6; --muted: #9aa0a6; --rule: #2a2e33; --panel: #181b1f;
     --span: #3a3f45; --hl: #f5f5f5; --sel: #60a5fa;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #111315; --fg: #e6e6e6; --muted: #9aa0a6; --rule: #2a2e33; --panel: #181b1f;
+  --span: #3a3f45; --hl: #f5f5f5; --sel: #60a5fa;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
@@ -52,7 +57,36 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 .legend .any { border-style: dashed; }
 .legend button[data-p]::before { content: ""; display: inline-block; width: 10px; height: 10px;
   border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-#chartwrap { overflow-x: auto; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--panel); }
+#chartrow { display: flex; align-items: flex-start; border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule); background: var(--panel); }
+#chartwrap { overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+#frontier { position: relative; flex: 0 0 240px; border-left: 1px solid var(--rule); }
+@media (max-width: 860px) { #frontier { flex-basis: 128px; } #frontier .fq { display: none; } }
+#frontier .fh { position: absolute; top: 0; left: 8px; right: 8px; height: 20px; font-size: 11px;
+  color: var(--muted); line-height: 20px; }
+#frontier .fr { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 6px;
+  padding: 0 8px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+#frontier .fr:hover { background: color-mix(in srgb, var(--sel) 8%, transparent); }
+#frontier .fr.on { background: color-mix(in srgb, var(--sel) 16%, transparent); }
+#frontier .fr.dim { opacity: .3; }
+#frontier .fq { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; cursor: pointer; }
+span.pill { padding: 0 6px; border-radius: 999px; border: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--fg); }
+g.pill rect { fill: var(--panel); fill-opacity: .8; stroke: var(--rule); }
+g.pill text { fill: var(--fg); font-size: 10px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key svg { overflow: visible; }
+.seg-toggle { display: inline-flex; }
+.controls .seg-toggle button { border-radius: 0; margin-left: -1px; }
+.controls .seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.controls .seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
+.controls .seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg);
+  color: var(--bg); padding: 6px 12px; border-radius: 6px; font-size: 12px; opacity: 0;
+  transition: opacity .2s; pointer-events: none; z-index: 20; }
+#toast.show { opacity: .92; }
 svg text { fill: var(--muted); font-size: 11px; }
 .grid { stroke: var(--rule); }
 .span { stroke: var(--span); stroke-width: 2; }
@@ -61,7 +95,6 @@ svg text { fill: var(--muted); font-size: 11px; }
 .edge { stroke: var(--sel); stroke-width: 1.5; fill: none; opacity: .8; }
 .dim { opacity: .18; }
 .chosen .seg { stroke: var(--hl); stroke-width: 1.5; }
-.label { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; pointer-events: none; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 0; }
 @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
 #list { padding: 8px 20px 24px; }
@@ -72,7 +105,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 .row > div, main > * { min-width: 0; }  /* let the ellipsis win over the grid's min-content */
 .row:hover { background: color-mix(in srgb, var(--sel) 8%, transparent); }
 .row.on { background: color-mix(in srgb, var(--sel) 16%, transparent); }
-.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); align-self: center; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); align-self: center; flex: none; }
 .id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .meta { color: var(--muted); font-size: 12px; }
 .quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -100,21 +133,28 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <button id="zin" title="zoom the time axis in">+</button>
   <button id="zout" title="zoom the time axis out">−</button>
   <button id="clear">clear selection</button>
+  <span class="meta">theme:</span>
+  <span class="seg-toggle" id="theme">
+    <button data-theme="auto">auto</button><button data-theme="light">light</button><button data-theme="dark">dark</button>
+  </span>
 </div>
 <div class="legend" id="legend"></div>
-<div id="chartwrap"><svg id="chart"></svg></div>
+<div class="key" id="key"></div>
+<div id="chartrow"><div id="chartwrap"><svg id="chart"></svg></div><div id="frontier"></div></div>
 <main>
   <section id="list"></section>
   <aside id="detail"><div class="meta">Select a session in the chart or list.</div></aside>
 </main>
 <div id="tip"></div>
+<div id="toast"></div>
 <script type="application/json" id="doc">__DOC__</script>
 <script>
 "use strict";
 const doc = JSON.parse(document.getElementById("doc").textContent);
 const NS = "http://www.w3.org/2000/svg";
 const PALETTE = ["#4e79a7","#f28e2b","#59a14f","#e15759","#76b7b2","#edc948","#b07aa1","#ff9da7","#9c755f","#86bc86","#d37295","#8cd17d"];
-const LANE_H = 26, TOP = 28, LEFT = 8, RIGHT = 72;
+// RIGHT leaves room for an expanded id pill after the newest segment.
+const LANE_H = 26, TOP = 28, LEFT = 20, RIGHT = 72;
 
 const t = s => (s ? Date.parse(s) : NaN);
 const short = id => id.slice(0, 8);
@@ -133,6 +173,42 @@ function el(tag, attrs, text) {
   if (text != null) n.textContent = text;
   return n;
 }
+
+// Id pills read "c8…" until clicked; a click expands that id everywhere it shows and
+// copies the full session id, which is what `claude --resume` and claude-ls take.
+const expanded = new Set();
+const pillText = id => expanded.has(id) ? short(id) : id.slice(0, 2) + "…";
+const toastEl = document.getElementById("toast");
+let toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1400);
+}
+function pillClick(id, ev) {
+  ev.stopPropagation();
+  expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+  const done = () => toast("copied " + id);
+  if (navigator.clipboard) navigator.clipboard.writeText(id).then(done, () => toast(id));
+  else toast(id);
+  drawChart(); drawFrontier();
+}
+function htmlPill(id) {
+  const p = el("span", {class: "pill", title: id + " (click to expand and copy)"}, pillText(id));
+  p.addEventListener("click", ev => pillClick(id, ev));
+  return p;
+}
+
+const THEME_KEY = "claude-graph-theme";
+function applyTheme(choice) {
+  if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
+  else delete document.documentElement.dataset.theme;
+  for (const b of document.querySelectorAll("#theme button")) b.setAttribute("aria-pressed", String(b.dataset.theme === choice));
+  try { localStorage.setItem(THEME_KEY, choice); } catch (e) { /* storage blocked: the choice lasts this visit */ }
+}
+let savedTheme = "auto";
+try { savedTheme = localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { /* same */ }
+for (const b of document.querySelectorAll("#theme button")) b.addEventListener("click", () => applyTheme(b.dataset.theme));
+applyTheme(savedTheme);
 
 // Sessions with any datable activity; undatable ones still appear in the list.
 const sessions = doc.sessions.map(s => {
@@ -210,6 +286,27 @@ function syncChips() {
   for (const b of chips) b.setAttribute("aria-pressed", String(chosenProjects.has(b.dataset.p)));
 }
 
+// What each mark means, drawn with the same classes the chart uses.
+const key = document.getElementById("key");
+function keyItem(label, draw) {
+  const sv = el("svg:svg", {width: 28, height: 14, viewBox: "0 0 28 14"});
+  draw(sv);
+  const span = el("span"); span.append(sv, document.createTextNode(label)); key.append(span);
+}
+keyItem("active stretch", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)"})));
+keyItem("open, idle", sv => sv.append(el("svg:line", {x1: 2, x2: 26, y1: 7, y2: 7, class: "span"})));
+keyItem("/clear: same pane, next session", sv => sv.append(el("svg:path", {d: "M2,3 C14,3 14,11 26,11", class: "lineage"})));
+keyItem("shares a PR, branch or file with the selection", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
+keyItem("faded: filtered out, or unrelated to the selection", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)", class: "dim"})));
+keyItem("session id: click to expand and copy", sv => {
+  const g = el("svg:g", {class: "pill"});
+  g.append(el("svg:rect", {x: 1, y: 0, width: 26, height: 14, rx: 7}), el("svg:text", {x: 6, y: 10.5}, "c8…"));
+  sv.append(g);
+});
+keyItem("right column: the frontier, each lane's latest session", sv => {
+  sv.append(el("svg:line", {x1: 20, x2: 20, y1: 0, y2: 14, class: "grid", "stroke-width": 2}), el("svg:rect", {x: 2, y: 4, width: 14, height: 6, rx: 2, fill: "var(--muted)"}));
+});
+
 function matches(s) {
   const q = document.getElementById("q").value.trim().toLowerCase();
   if (chosenProjects.size && !chosenProjects.has(s.project || "?")) return false;
@@ -273,7 +370,7 @@ function drawChart() {
     ls.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
     ls.forEach((s, i) => {
       const next = ls[i + 1];
-      labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > 64);
+      labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > (expanded.has(s.id) ? 64 : 34));
     });
   }
 
@@ -290,7 +387,15 @@ function drawChart() {
       r.addEventListener("click", () => select(s.id));
       grp.append(r);
     }
-    if (labelRoom.get(s.id) || s.id === selected) grp.append(el("svg:text", {x: x(last) + 4, y: y + 3.5, class: "label"}, short(s.id)));
+    if (labelRoom.get(s.id) || s.id === selected || expanded.has(s.id)) {
+      const txt = pillText(s.id);
+      const pill = el("svg:g", {class: "pill"});
+      pill.append(el("svg:title", {}, s.id + " (click to expand and copy)"),
+        el("svg:rect", {x: x(last) + 4, y: y - 7, width: txt.length * 6.1 + 10, height: 14, rx: 7}),
+        el("svg:text", {x: x(last) + 9, y: y + 3.5}, txt));
+      pill.addEventListener("click", ev => pillClick(s.id, ev));
+      grp.append(pill);
+    }
     svg.append(grp);
   }
 
@@ -305,6 +410,34 @@ function drawChart() {
       const lift = Math.min(60, 10 + Math.abs(ox - sx) / 8);
       svg.append(el("svg:path", {d: `M${sx},${sy} Q${(sx + ox) / 2},${Math.min(sy, oy) - lift} ${ox},${oy}`, class: "edge"}));
     }
+  }
+}
+
+// The frontier: each lane's most recent session, carried out of the scrolling chart
+// into a fixed column so the edge of current work reads without scrolling to it.
+// Rows sit at the same y as their lanes and dim/select like the chart does.
+const frontier = document.getElementById("frontier");
+function fmtAgo(ms) { return ms < 60000 ? "now" : fmtDur(ms) + " ago"; }
+function drawFrontier() {
+  frontier.replaceChildren(el("div", {class: "fh"}, "frontier"));
+  frontier.style.height = (laneY(lanes) + 8) + "px";
+  const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;
+  const latest = new Map();
+  for (const s of shown) {
+    const end = s.vis[s.vis.length - 1][1];
+    const cur = latest.get(s.lane);
+    if (!cur || end > cur.vis[cur.vis.length - 1][1]) latest.set(s.lane, s);
+  }
+  for (const [lane, s] of latest) {
+    const end = s.vis[s.vis.length - 1][1];
+    const off = !matches(s) || (focus && !focus.has(s.id));
+    const row = el("div", {class: "fr" + (off ? " dim" : "") + (s.id === selected ? " on" : "")});
+    row.style.top = (laneY(lane) + 2) + "px"; row.style.height = (LANE_H - 4) + "px";
+    const dot = el("span", {class: "dot"}); dot.style.setProperty("--c", color.get(s.project || "?"));
+    row.append(dot, htmlPill(s.id), el("span", {class: "meta"}, fmtAgo(Date.now() - end)), el("span", {class: "fq"}, s.first_user || s.project || ""));
+    row.title = (s.project || "?") + " · last " + fmtTime(end);
+    row.addEventListener("click", () => select(s.id));
+    frontier.append(row);
   }
 }
 
@@ -393,7 +526,7 @@ function select(id) {
     }
   }
 }
-function redraw() { drawChart(); drawList(); drawDetail(); }
+function redraw() { drawChart(); drawFrontier(); drawList(); drawDetail(); }
 
 document.getElementById("q").addEventListener("input", redraw);
 document.getElementById("clear").addEventListener("click", () => { selected = null; redraw(); });

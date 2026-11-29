@@ -81,7 +81,9 @@ oldest activity.
 `html [window|id]` writes one self-contained page (no CDN, no build step) that embeds
 the JSON document and draws it: a time × lane chart of activity segments, `/clear`
 lineage as dashed links, the sessions a selection shares artifacts with as arcs, and a
-filterable session list. It writes `$XDG_CACHE_HOME/claude-graph/timeline.html` and
+filterable session list. A fixed frontier column carries each lane's latest session
+out of the scrolling chart; id pills expand and copy the full session id on click; a
+key explains the marks; and a light/dark/auto toggle is remembered per browser. It writes `$XDG_CACHE_HOME/claude-graph/timeline.html` and
 prints the path; `-o FILE` picks the file (`-o -` for stdout) and `--open` opens it.
 The page reads only the document, so another frontend can do the same.
 
