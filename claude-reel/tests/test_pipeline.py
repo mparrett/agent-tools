@@ -622,15 +622,18 @@ def test_chip_density_toggle_ships_with_every_deck(tmp_path):
 
 
 def test_theme_toggle_and_both_palettes_ship_with_every_deck(tmp_path):
-    from claude_reel.render_html import PALETTES
+    from claude_reel.render_html import PALETTES, THEMES
 
     html = render(curate(extract(_transcript(tmp_path))))
     assert 'id="theme"' in html and "claude-reel.theme" in html
     # The head script runs before the stylesheet, so a saved theme doesn't flash.
     assert html.index("claude-reel.theme") < html.index("<style>")
-    assert PALETTES["dark"].keys() == PALETTES["light"].keys()
-    for name in ("dark", "light"):
-        assert f"color-scheme: {name};" in html and PALETTES[name]["bg"] in html
+    # Every palette is on exactly one side, defines the same variables, and ships.
+    assert sorted(THEMES["light"] + THEMES["dark"]) == sorted(PALETTES)
+    for name, pal in PALETTES.items():
+        assert pal.keys() == PALETTES["dark"].keys(), name
+        side = "light" if name in THEMES["light"] else "dark"
+        assert f":root[data-theme='{name}'] {{ " in html and f"color-scheme: {side};" in html
     assert "@media (prefers-color-scheme: light)" in html
 
     def contrast(a, b):

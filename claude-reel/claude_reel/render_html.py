@@ -6,6 +6,7 @@ renderer; tool output is escaped.
 """
 
 import html
+import json
 from pathlib import Path
 
 from .extract import split_pastes
@@ -239,8 +240,10 @@ h1.title {
 .hit > summary, .hit.say, .hit .row { box-shadow: inset 2px 0 0 var(--amber); background: var(--surface2); }
 """
 
-# Two palettes, dark (the original) and a warm light one. `auto` follows the OS;
-# an explicit choice sets data-theme on <html>. Text colors clear WCAG AA (4.5:1)
+# The original warm pair (dark "ember", light "cream") plus six after daisyUI v5's
+# themes (MIT), converted by a script that keeps each accent's hue and moves its
+# lightness until it reads as text; see make_palettes.py in the project's probes.
+# data-theme on <html> names the palette in use. Text colors clear WCAG AA (4.5:1)
 # on --bg and --surface in both, and --amber-d (the user-turn rule and chip accents)
 # clears the 3:1 for non-text UI; the pipeline tests check both.
 PALETTES = {
@@ -282,53 +285,210 @@ PALETTES = {
         "bar": "rgba(245,239,227,0.82)",
         "shadow": "rgba(60,45,20,0.18)",
     },
+    "nord": {  # light
+        "bg": "#e5e9f0",
+        "surface": "#eceff4",
+        "surface2": "#e2e5ea",
+        "line": "#c5cbd6",
+        "ink": "#2e3440",
+        "ink-soft": "#4b515b",
+        "muted": "#626770",
+        "amber": "#7f6322",
+        "amber-d": "#9c7f40",
+        "cyan": "#386f7d",
+        "green": "#576e41",
+        "red": "#a44953",
+        "magenta": "#7f5c79",
+        "glow1": "#e7eefc",
+        "glow2": "#e0e4eb",
+        "bar": "rgba(229,233,240,0.82)",
+        "shadow": "rgba(30,35,50,0.16)",
+    },
+    "silk": {  # light
+        "bg": "#f3ede9",
+        "surface": "#f7f5f3",
+        "surface2": "#edebe9",
+        "line": "#d8cfc8",
+        "ink": "#4b4743",
+        "ink-soft": "#56524f",
+        "muted": "#6d6967",
+        "amber": "#8c6303",
+        "amber-d": "#aa7f30",
+        "cyan": "#1770a6",
+        "green": "#4e733e",
+        "red": "#c4333c",
+        "magenta": "#5d4980",
+        "glow1": "#fdf1e7",
+        "glow2": "#eee8e4",
+        "bar": "rgba(243,237,233,0.82)",
+        "shadow": "rgba(30,35,50,0.16)",
+    },
+    "fantasy": {  # light
+        "bg": "#f2f4f6",
+        "surface": "#ffffff",
+        "surface2": "#f5f5f5",
+        "line": "#d7dbe1",
+        "ink": "#1f2937",
+        "ink-soft": "#424b57",
+        "muted": "#676e78",
+        "amber": "#a95904",
+        "amber-d": "#d27002",
+        "cyan": "#0474ae",
+        "green": "#017e51",
+        "red": "#d91033",
+        "magenta": "#6b0072",
+        "glow1": "#f5f9fe",
+        "glow2": "#edeff1",
+        "bar": "rgba(242,244,246,0.82)",
+        "shadow": "rgba(30,35,50,0.16)",
+    },
+    "dracula": {  # dark
+        "bg": "#1f202a",
+        "surface": "#282a36",
+        "surface2": "#2f313e",
+        "line": "#3d4153",
+        "ink": "#f8f8f3",
+        "ink-soft": "#ccd0ca",
+        "muted": "#929e9b",
+        "amber": "#ffb86c",
+        "amber-d": "#a9670b",
+        "cyan": "#8be9fd",
+        "green": "#51fa7b",
+        "red": "#fe5a59",
+        "magenta": "#bd93f9",
+        "glow1": "#222534",
+        "glow2": "#21232d",
+        "bar": "rgba(31,32,42,0.72)",
+        "shadow": "rgba(0,0,0,0.45)",
+    },
+    "night": {  # dark
+        "bg": "#0a1120",
+        "surface": "#0f172a",
+        "surface2": "#161e31",
+        "line": "#212c46",
+        "ink": "#c9cbd0",
+        "ink-soft": "#a3a7af",
+        "muted": "#7c828e",
+        "amber": "#f4bf51",
+        "amber-d": "#846001",
+        "cyan": "#3abdf7",
+        "green": "#2fd4bf",
+        "red": "#fb7085",
+        "magenta": "#f471b5",
+        "glow1": "#0c152a",
+        "glow2": "#0c1323",
+        "bar": "rgba(10,17,32,0.72)",
+        "shadow": "rgba(0,0,0,0.45)",
+    },
+    "synthwave": {  # dark
+        "bg": "#09002f",
+        "surface": "#120b3d",
+        "surface2": "#181345",
+        "line": "#25215b",
+        "ink": "#a2b2fe",
+        "ink-soft": "#8f9be6",
+        "muted": "#737bc0",
+        "amber": "#ff8b1f",
+        "amber-d": "#9c5103",
+        "cyan": "#71d1fe",
+        "green": "#00d0bb",
+        "red": "#ec8c78",
+        "magenta": "#f861b4",
+        "glow1": "#0d0138",
+        "glow2": "#0b0232",
+        "bar": "rgba(9,0,47,0.72)",
+        "shadow": "rgba(0,0,0,0.45)",
+    },
 }
+
+
+# Which side each palette is on: `t` steps through slots (auto, light, dark, pick) and
+# Shift+T through the palettes a slot can hold. The first of each list is its default.
+THEMES = {
+    "light": ["light", "nord", "silk", "fantasy"],
+    "dark": ["dark", "dracula", "night", "synthwave"],
+}
+THEME_LABELS = {"light": "cream", "dark": "ember"}  # the originals' names on the button
+
+
+def _scheme(name: str) -> str:
+    return "light" if name in THEMES["light"] else "dark"
 
 
 def _palette(name: str) -> str:
     vars_ = "".join(f"--{k}:{v};" for k, v in PALETTES[name].items())
-    return f"{vars_} color-scheme: {name};"
+    return f"{vars_} color-scheme: {_scheme(name)};"
 
 
+# Without script (or before it runs) the page follows the OS with the original pair;
+# the head script then names the palette, which wins on specificity.
 THEME_CSS = (
-    f":root, :root[data-theme='dark'] {{ {_palette('dark')} }}\n"
-    f":root[data-theme='light'] {{ {_palette('light')} }}\n"
+    f":root {{ {_palette('dark')} }}\n"
     "@media (prefers-color-scheme: light) {"
-    f" :root:not([data-theme='dark']) {{ {_palette('light')} }} }}\n"
+    f" :root:not([data-theme]) {{ {_palette('light')} }} }}\n"
+    + "".join(f":root[data-theme='{n}'] {{ {_palette(n)} }}\n" for n in PALETTES)
 )
 
-# Runs in <head>, before the first paint, so a remembered theme doesn't flash.
-THEME_HEAD_JS = (
-    "try{var t=localStorage.getItem('claude-reel.theme');"
-    "if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}"
-)
+# Runs in <head>, before the first paint, so a remembered theme doesn't flash. It
+# owns the saved state ({slot, light, dark, pick}) and how a slot resolves to a
+# palette, and leaves helpers on window.reelTheme for THEME_JS. A value saved by the
+# old toggle ("light" or "dark") still loads, as that slot.
+THEME_HEAD_JS = """
+(function () {
+  var T = __THEMES__, K = 'claude-reel.theme', ALL = T.light.concat(T.dark);
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function read(){
+    var s = {};
+    try {
+      var v = localStorage.getItem(K);
+      if (v === 'light' || v === 'dark') s = { slot: v };
+      else if (v) s = JSON.parse(v);
+    } catch (e) {}
+    // Anything but a plain object (a stray "x", 1, true) starts over.
+    if (!s || typeof s !== 'object' || Array.isArray(s)) s = {};
+    if (['auto', 'light', 'dark', 'pick'].indexOf(s.slot) < 0) s.slot = 'auto';
+    if (T.light.indexOf(s.light) < 0) s.light = T.light[0];
+    if (T.dark.indexOf(s.dark) < 0) s.dark = T.dark[0];
+    if (ALL.indexOf(s.pick) < 0) s.pick = T.dark[1];
+    return s;
+  }
+  // The slot whose palette shows: auto stands in for the OS's side.
+  function side(s){ return s.slot === 'auto' ? (mq && !mq.matches ? 'light' : 'dark') : s.slot; }
+  function apply(s){ document.documentElement.dataset.theme = s[side(s)]; }
+  function save(s){ try { localStorage.setItem(K, JSON.stringify(s)); } catch (e) {} }
+  window.reelTheme = { T: T, ALL: ALL, mq: mq, read: read, side: side, apply: apply, save: save };
+  apply(read());
+})();
+""".replace("__THEMES__", json.dumps(THEMES))
 
-# `t` or the top bar's button cycles auto -> light -> dark. Its own listener, so it
-# stays out of the deck's key handler.
+# `t` (or a click on the top bar's button) steps the slot: auto, light, dark, pick.
+# Shift+T (or Shift+click) steps the palette in the slot showing, among its side's
+# palettes, or all of them for pick; in auto that is the OS's side, so it is never a
+# no-op. The button names both, e.g. "auto · dracula". Its own listener, so it stays
+# out of the deck's key handler.
 THEME_JS = """
 (function () {
-  var MODES = ['auto', 'light', 'dark'], root = document.documentElement, btn = document.getElementById('theme');
-  function mode(){ return root.dataset.theme || 'auto'; }
-  // Auto shows what it resolves to, or one step of the cycle would look like a no-op
-  // (auto and the matching explicit mode draw the same page).
-  var dark = window.matchMedia('(prefers-color-scheme: dark)');
-  function paint(){ var m = mode(); btn.textContent = m === 'auto' ? 'auto · ' + (dark.matches ? 'dark' : 'light') : m; }
-  if (dark.addEventListener) dark.addEventListener('change', paint);
-  function cycle(){
-    var next = MODES[(MODES.indexOf(mode()) + 1) % MODES.length];
-    if (next === 'auto') delete root.dataset.theme; else root.dataset.theme = next;
-    try { if (next === 'auto') localStorage.removeItem('claude-reel.theme'); else localStorage.setItem('claude-reel.theme', next); } catch (e) {}
-    paint();
+  var R = window.reelTheme, btn = document.getElementById('theme'), SLOTS = ['auto', 'light', 'dark', 'pick'];
+  var LABELS = __LABELS__, s = R.read();
+  function paint(){ var n = s[R.side(s)]; btn.textContent = s.slot + ' · ' + (LABELS[n] || n); }
+  function commit(){ R.save(s); R.apply(s); paint(); }
+  function nextSlot(){ s.slot = SLOTS[(SLOTS.indexOf(s.slot) + 1) % SLOTS.length]; commit(); }
+  function nextTheme(){
+    var sd = R.side(s), pool = sd === 'pick' ? R.ALL : R.T[sd];
+    s[sd] = pool[(pool.indexOf(s[sd]) + 1) % pool.length]; commit();
   }
-  btn.addEventListener('click', cycle);
+  btn.addEventListener('click', function (e){ if (e.shiftKey) nextTheme(); else nextSlot(); });
+  if (R.mq && R.mq.addEventListener) R.mq.addEventListener('change', function (){ if (s.slot === 'auto') commit(); });
   document.addEventListener('keydown', function (e){
-    if (e.key !== 't' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.key !== 't' && e.key !== 'T') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input, textarea, #reply')) return;
-    e.preventDefault(); cycle();
+    e.preventDefault();
+    // T needs Shift, as G and C do: with Caps Lock on, a plain t arrives as T.
+    if (e.key === 'T' && e.shiftKey) nextTheme(); else nextSlot();
   });
   paint();
 })();
-"""
+""".replace("__LABELS__", json.dumps(THEME_LABELS))
 
 # "?" (or the rail's ? button) shows each control's keys beside it and a card of the
 # keys that have no control, then fades them. Any other key or click dismisses early,
@@ -1112,7 +1272,7 @@ def render(
   <div class="topbar">
     <div class="brand"><span class="disc">◉</span><span class="name">claude<b>·</b>reel</span><span class="tag">recap</span>{badge}</div>
     <div class="session" id="sess">{session_meta}</div>
-    <div><button class="theme" id="theme" data-keys="t" title="Theme: auto, light, dark (t)">auto</button><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
+    <div><button class="theme" id="theme" data-keys="t · T" title="Theme slot: auto, light, dark, pick (t); the theme in it (Shift+T or Shift+click)">auto</button><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
   </div>
   <div class="reel" id="reel">
     {"".join(slides_html)}

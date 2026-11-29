@@ -34,8 +34,13 @@ the last slide, `$` to the end of the current slide and `0` back to its top, `e`
 side with a short argument; compact, labels only. Clicking a chip in a denser strip
 unfolds that strip one level, down to rows, where a click opens the chip. The choice is
 remembered in the browser. `?` (or the rail's `?` button) shows each control's keys beside it, and a card of the
-keys that have no control, for a few seconds. `t` (or the button in the top bar) cycles the theme: auto
-(follows the OS), light, dark; also remembered. `/` finds text across every slide,
+keys that have no control, for a few seconds. `t` (or the button in the top bar) steps the theme slot: auto
+(follows the OS), light, dark, pick. Shift+T (or Shift+click) steps the theme in the slot:
+cream, Nord, Silk or Fantasy for light; ember, Dracula, Night or Synthwave for dark; any of
+them for pick. In auto it changes the side the OS is on, which is also what auto shows
+from then on. All of it is remembered. The named themes are after
+[daisyUI](https://daisyui.com/docs/themes/)'s, with each accent darkened or lightened to
+read as text. `/` finds text across every slide,
 folded chips included; Enter or `n` jumps to the next
 matching slide, Shift+Enter, `N` or `p` back. Esc closes the find box and keeps the
 search for `n`/`p`; a second Esc ends it, and `n`/`p` move between slides again. The URL tracks the slide (`deck.html#s42`), so a
