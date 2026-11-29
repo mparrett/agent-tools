@@ -511,9 +511,11 @@ function drawFrontier() {
   }
   for (const [lane, s] of latest) {
     const end = s.vis[s.vis.length - 1][1];
-    const off = !matches(s) || (focus && !focus.has(s.id));
-    const row = el("div", {class: "fr" + (off ? " dim" : "") + (s.id === selected ? " on" : "")});
     const open = s.id === selected;
+    // The open row sits over its neighbours, so it never dims: at 30% opacity the rows
+    // beneath would show through its prompt.
+    const off = !open && (!matches(s) || (focus && !focus.has(s.id)));
+    const row = el("div", {class: "fr" + (off ? " dim" : "") + (open ? " on" : "")});
     row.style.top = (laneY(lane) + 2) + "px";
     // A closed row is exactly one lane tall; the open one grows to fit its prompt.
     row.style[open ? "minHeight" : "height"] = (LANE_H - 4) + "px";
@@ -522,9 +524,17 @@ function drawFrontier() {
     chip.style.setProperty("--c", color.get(project));
     row.append(chip, frontierPill(s.id), el("span", {class: "meta"}, fmtAgo(Date.now() - end)));
     if (open) row.append(el("div", {class: "fq"}, s.first_user || "(no prompt recorded)"));
-    row.title = project + " · last " + fmtTime(end) + (open ? "" : " · tap for the prompt");
+    row.title = project + " · last " + fmtTime(end) + (open || frontierCollapsed ? "" : " · tap for the prompt");
     row.addEventListener("click", () => select(s.id));
     frontier.append(row);
+    // Near the bottom lanes the prompt would run past the column, which the chart panel
+    // clips; open upward instead, keeping the row's bottom on its lane.
+    if (open && !frontierCollapsed) {
+      const limit = laneY(lanes) + 8;
+      if (row.offsetTop + row.offsetHeight > limit) {
+        row.style.top = Math.max(0, laneY(lane) + LANE_H - 2 - row.offsetHeight) + "px";
+      }
+    }
   }
 }
 
