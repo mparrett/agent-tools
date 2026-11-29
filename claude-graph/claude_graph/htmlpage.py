@@ -54,11 +54,12 @@ header { padding: 16px 20px 8px; display: flex; justify-content: space-between;
 h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 .sub { color: var(--muted); font-size: 13px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 20px; }
+.controls .zoom { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
 .controls input, .controls select, .controls button {
   font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--rule);
   border-radius: 6px; background: var(--panel); color: var(--fg); }
 .controls button { cursor: pointer; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
 .legend button { font: inherit; color: inherit; background: transparent; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px; }
 .legend button[aria-pressed="true"] { color: var(--fg); border-color: var(--c, var(--sel));
@@ -66,9 +67,15 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 .legend .any { border-style: dashed; }
 .legend button[data-p]::before { content: ""; display: inline-block; width: 10px; height: 10px;
   border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-#chartrow { display: flex; align-items: flex-start; border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule); background: var(--panel); }
+/* Inset from the window: the chart opens scrolled to the newest work, so a gutter at
+   the axis start alone never shows; the panel itself has to stop short of the edges. */
+#chartrow { display: flex; align-items: flex-start; margin: 0 16px; border: 1px solid var(--rule);
+  border-radius: 8px; overflow: hidden; background: var(--panel); }
+@media (max-width: 860px) { #chartrow { margin: 0 8px; } }
 #chartwrap { overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+/* Zoomed out narrower than the panel, the chart hugs the right, next to the frontier;
+   wider, the auto margin collapses to 0 and scrolling is unchanged. */
+#chart { display: block; margin-left: auto; }
 #frontier { position: relative; flex: 0 0 240px; border-left: 1px solid var(--rule); }
 @media (max-width: 860px) { #frontier { flex-basis: 128px; } #frontier .fq { display: none; } }
 #frontier .fh { position: absolute; top: 0; left: 8px; right: 8px; height: 20px; font-size: 11px;
@@ -91,7 +98,8 @@ span.pill { padding: 0 6px; border-radius: 999px; border: 1px solid var(--rule);
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--fg); }
 g.pill rect { fill: var(--panel); fill-opacity: .8; stroke: var(--rule); }
 g.pill text { fill: var(--fg); font-size: 10px; }
-.key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 20px; font-size: 12px; color: var(--muted);
+  border-bottom: 1px solid var(--rule); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 .key svg { overflow: visible; }
 .seg-toggle { display: inline-flex; flex: none; }
@@ -151,14 +159,16 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 </header>
 <div class="controls">
   <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="32">
-  <span class="meta">zoom:</span>
-  <button id="zin" title="zoom the time axis in">+</button>
-  <button id="zout" title="zoom the time axis out">−</button>
   <button id="clear">clear selection</button>
+  <span class="zoom">
+    <span class="meta">zoom:</span>
+    <button id="zin" title="zoom the time axis in">+</button>
+    <button id="zout" title="zoom the time axis out">−</button>
+  </span>
 </div>
-<div class="legend" id="legend"></div>
-<div class="key" id="key"></div>
+<div class="legend" id="legend"><span class="meta">projects:</span></div>
 <div id="chartrow"><div id="chartwrap"><svg id="chart"></svg></div><div id="frontier"></div></div>
+<div class="key" id="key"></div>
 <main>
   <section id="list"></section>
   <aside id="detail"><div class="meta">Select a session in the chart or list.</div></aside>
