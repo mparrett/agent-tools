@@ -44,8 +44,13 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
   font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--rule);
   border-radius: 6px; background: var(--panel); color: var(--fg); }
 .controls button { cursor: pointer; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 20px 8px; font-size: 12px; color: var(--muted); }
-.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+.legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
+.legend button { font: inherit; color: inherit; background: transparent; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px; }
+.legend button[aria-pressed="true"] { color: var(--fg); border-color: var(--c, var(--sel));
+  background: color-mix(in srgb, var(--c, var(--sel)) 18%, transparent); }
+.legend .any { border-style: dashed; }
+.legend button[data-p]::before { content: ""; display: inline-block; width: 10px; height: 10px;
   border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
 #chartwrap { overflow-x: auto; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--panel); }
 svg text { fill: var(--muted); font-size: 11px; }
@@ -91,9 +96,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 </header>
 <div class="controls">
   <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="32">
-  <select id="proj"><option value="">all projects</option></select>
-  <button id="zin" title="zoom in">+</button>
-  <button id="zout" title="zoom out">−</button>
+  <span class="meta">zoom:</span>
+  <button id="zin" title="zoom the time axis in">+</button>
+  <button id="zout" title="zoom the time axis out">−</button>
   <button id="clear">clear selection</button>
 </div>
 <div class="legend" id="legend"></div>
@@ -182,17 +187,32 @@ summary.textContent = [
   doc.query ? "file ~ " + doc.query : null,
 ].filter(Boolean).join(" · ");
 
+// The legend doubles as the project filter: each chip toggles its project, and with
+// none chosen every project shows. Chips rather than <select multiple>, which needs
+// modifier keys on desktop and a modal picker on a phone.
 const legend = document.getElementById("legend");
-const projSel = document.getElementById("proj");
-for (const p of projects) {
-  const s = el("span", {}, p); s.style.setProperty("--c", color.get(p)); legend.append(s);
-  projSel.append(el("option", {value: p}, p));
+const chosenProjects = new Set();
+const anyChip = el("button", {class: "any", "aria-pressed": "true", title: "show every project"}, "all");
+anyChip.addEventListener("click", () => { chosenProjects.clear(); syncChips(); redraw(); });
+legend.append(anyChip);
+const chips = projects.map(p => {
+  const b = el("button", {"data-p": p, "aria-pressed": "false"}, p);
+  b.style.setProperty("--c", color.get(p));
+  b.addEventListener("click", () => {
+    chosenProjects.has(p) ? chosenProjects.delete(p) : chosenProjects.add(p);
+    syncChips(); redraw();
+  });
+  legend.append(b);
+  return b;
+});
+function syncChips() {
+  anyChip.setAttribute("aria-pressed", String(chosenProjects.size === 0));
+  for (const b of chips) b.setAttribute("aria-pressed", String(chosenProjects.has(b.dataset.p)));
 }
 
 function matches(s) {
   const q = document.getElementById("q").value.trim().toLowerCase();
-  const p = projSel.value;
-  if (p && (s.project || "?") !== p) return false;
+  if (chosenProjects.size && !chosenProjects.has(s.project || "?")) return false;
   if (!q) return true;
   return [s.id, s.project, s.first_user, ...(s.prs || []), ...(s.branches || [])]
     .some(v => v && String(v).toLowerCase().includes(q));
@@ -376,7 +396,6 @@ function select(id) {
 function redraw() { drawChart(); drawList(); drawDetail(); }
 
 document.getElementById("q").addEventListener("input", redraw);
-projSel.addEventListener("change", redraw);
 document.getElementById("clear").addEventListener("click", () => { selected = null; redraw(); });
 function zoom(f) {
   const wrap = document.getElementById("chartwrap");
