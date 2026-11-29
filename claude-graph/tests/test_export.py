@@ -90,3 +90,9 @@ def test_doc_carries_origin_and_lineage():
     # the root may be outside the window; the pointer stays
     doc = graph_to_doc(build_session_graph([_rec("kid00003", origin="gone0000")]))
     assert doc["lineage"] == [{"session": "kid00003", "cleared_from": "gone0000"}]
+
+
+def test_window_start_is_carried_as_iso():
+    assert graph_to_doc(_graph())["window_start"] is None
+    doc = graph_to_doc(_graph(), window_start=1782900000)
+    assert doc["window_start"].startswith("2026-07-01T")

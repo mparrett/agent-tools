@@ -5,9 +5,10 @@
     claude-graph file <substr>      which sessions edited files matching this
     claude-graph scan [window]      the artifact-group map (the old default)
     claude-graph json [window|id]   the canonical JSON document
+    claude-graph html [window|id]   a static HTML page over that same document
 
 window: today | 7d | 2026-06-30   ·   also -d/--days, --since, -p/--project, -n
-`--json` on any view dumps the same document (seed-scoped for a seed).
+`--json` on any view dumps the same document (seed-scoped for a seed); `html` draws it.
 """
 
 import argparse
@@ -15,16 +16,19 @@ import os
 import re
 import sys
 import time
+import webbrowser
 from datetime import datetime
+from pathlib import Path
 
 from rich.console import Console
 
 from . import __version__, sessions
 from .export import dump_doc, graph_to_doc
 from .graph import build_session_graph, load_session_record, parse_ts
+from .htmlpage import render_html
 from .render import render_file_lookup, render_graph_tree, render_seed, render_timeline
 
-MODES = ("timeline", "scan", "seed", "json", "file")
+MODES = ("timeline", "scan", "seed", "json", "html", "file")
 
 _WINDOW_RE = re.compile(r"\d+d|today|\d{4}-\d{2}-\d{2}|.+\.\..+")
 
@@ -110,13 +114,13 @@ def _truncation_note(console, shown, total):
         )
 
 
-def _cmd_timeline(cutoff, project, limit, show_subagents, console, compact=False, as_json=False):
+def _cmd_timeline(cutoff, project, limit, show_subagents, console, compact=False, sink=None):
     # The timeline is about when work *happened*, so the load re-checks each
     # transcript's own last timestamp against the window (see _load_window).
     recs, total = _load_window(cutoff, project, limit, activity_cutoff=cutoff)
     graph = build_session_graph(recs)
-    if as_json:
-        dump_doc(graph_to_doc(graph, window_total=total), console)
+    if sink:
+        sink(graph_to_doc(graph, window_total=total, window_start=cutoff))
     else:
         render_timeline(graph, console, show_subagents=show_subagents, compact=compact)
         _truncation_note(console, len(recs), total)
@@ -131,14 +135,14 @@ def _cmd_scan(
     show_digest,
     console,
     compact=False,
-    as_json=False,
+    sink=None,
     groups=15,
     scaffold=False,
 ):
     recs, total = _load_window(cutoff, project, limit)
     graph = build_session_graph(recs)
-    if as_json:
-        dump_doc(graph_to_doc(graph, window_total=total), console)
+    if sink:
+        sink(graph_to_doc(graph, window_total=total))
     else:
         render_graph_tree(
             graph,
@@ -153,9 +157,7 @@ def _cmd_scan(
     return 0
 
 
-def _cmd_file(
-    pattern, cutoff, project, limit, show_subagents, console, compact=False, as_json=False
-):
+def _cmd_file(pattern, cutoff, project, limit, show_subagents, console, compact=False, sink=None):
     # Like a seed, a file lookup follows the artifact past any window by default —
     # the session that edited it may be months old. Bound with --days/--since.
     scope = "recent sessions" if cutoff else "the whole store"
@@ -177,9 +179,9 @@ def _cmd_file(
         temp_hidden = len(temp)
         for k in temp:
             del hits[k]
-    if as_json:
+    if sink:
         matched = {r.id for rl in hits.values() for r in rl}
-        dump_doc(graph_to_doc(graph, scope=matched, query=pattern), console)
+        sink(graph_to_doc(graph, scope=matched, query=pattern))
         return 0 if hits else 1  # same miss semantics as the rendered view
     render_file_lookup(
         graph, pattern, hits, console, show_subagents=show_subagents, limit=limit, compact=compact
@@ -194,7 +196,7 @@ def _cmd_file(
     return 0 if hits else 1
 
 
-def _cmd_seed(idsub, cutoff, project, limit, show_subagents, console, compact=False, as_json=False):
+def _cmd_seed(idsub, cutoff, project, limit, show_subagents, console, compact=False, sink=None):
     seed_file = _resolve_seed(idsub)
     if seed_file is None:
         console.print(f"no session matching '{idsub}'", style="dim", markup=False)
@@ -210,13 +212,37 @@ def _cmd_seed(idsub, cutoff, project, limit, show_subagents, console, compact=Fa
         if seed_rec:
             recs.append(seed_rec)
     graph = build_session_graph(recs)
-    if as_json:
-        dump_doc(graph_to_doc(graph, seed=seed_file.stem), console)
+    if sink:
+        sink(graph_to_doc(graph, seed=seed_file.stem))
         return 0
     render_seed(
         graph, seed_file.stem, console, show_subagents=show_subagents, limit=limit, compact=compact
     )
     return 0
+
+
+def _default_html_path() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return Path(base) / "claude-graph" / "timeline.html"
+
+
+def _html_sink(output, open_page, title):
+    """A sink that writes the page: to stdout for `-`, else to a file whose path it
+    prints, so a script can pick the page up without guessing where it went."""
+
+    def sink(doc):
+        page = render_html(doc, title=title)
+        if output == "-":
+            sys.stdout.write(page)
+            return
+        path = Path(output).expanduser() if output else _default_html_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(page, encoding="utf-8")
+        print(path)
+        if open_page:
+            webbrowser.open(path.resolve().as_uri())
+
+    return sink
 
 
 def main(argv=None) -> int:
@@ -260,6 +286,13 @@ def main(argv=None) -> int:
         "--json", action="store_true", help="emit the canonical JSON document instead of rendering"
     )
     p.add_argument(
+        "-o",
+        "--output",
+        help="html: file to write, or - for stdout (default: "
+        "$XDG_CACHE_HOME/claude-graph/timeline.html)",
+    )
+    p.add_argument("--open", action="store_true", help="html: open the page in a browser")
+    p.add_argument(
         "--compact",
         action="store_true",
         help="keep each session's quote inline instead of on its own line",
@@ -296,6 +329,7 @@ def main(argv=None) -> int:
     # Positional grammar, back-compat with v1's single target: an optional view name,
     # then an optional window-or-id. A bare id still seeds; a bare window still maps
     # to the default view (now the timeline).
+    html_seed = False
     tokens = list(args.target)
     mode = tokens.pop(0) if tokens and tokens[0] in MODES else None
     token = tokens.pop(0) if tokens else None
@@ -306,11 +340,23 @@ def main(argv=None) -> int:
     if mode is None:
         seed = token if (token and not _looks_like_window(token)) else None
         mode = "seed" if seed else "timeline"
-    elif mode == "json" and token and not _looks_like_window(token):
-        mode, args.json = "seed", True  # `json <id>` = the seed-scoped document
+    elif mode in ("json", "html") and token and not _looks_like_window(token):
+        # `json <id>` / `html <id>` = the seed-scoped document
+        html_seed = mode == "html"
+        args.json = args.json or mode == "json"
+        mode = "seed"
     seed = token if mode == "seed" else None
-    as_json = args.json or mode == "json"
-    if mode == "json":
+    want_html = mode == "html" or html_seed
+    if (args.output or args.open) and not want_html:
+        p.error("-o/--output and --open apply to the html view")
+    if want_html:
+        title = f"claude-graph · {seed[:8]}" if seed else "claude-graph timeline"
+        sink = _html_sink(args.output, args.open, title)
+    elif args.json or mode == "json":
+        sink = lambda doc: dump_doc(doc, console)  # noqa: E731
+    else:
+        sink = None
+    if mode in ("json", "html"):
         mode = "timeline"
 
     # Seed and file lookups are unbounded by default (they follow the artifact past
@@ -330,7 +376,7 @@ def main(argv=None) -> int:
                 args.subagents,
                 console,
                 args.compact,
-                as_json,
+                sink,
             )
         if mode == "seed":
             return _cmd_seed(
@@ -341,7 +387,7 @@ def main(argv=None) -> int:
                 args.subagents,
                 console,
                 args.compact,
-                as_json,
+                sink,
             )
         if mode == "scan":
             return _cmd_scan(
@@ -352,12 +398,12 @@ def main(argv=None) -> int:
                 not args.no_digest,
                 console,
                 args.compact,
-                as_json,
+                sink,
                 args.groups,
                 args.scaffold,
             )
         return _cmd_timeline(
-            cutoff, args.project, args.count, args.subagents, console, args.compact, as_json
+            cutoff, args.project, args.count, args.subagents, console, args.compact, sink
         )
     except KeyboardInterrupt:
         return 130
