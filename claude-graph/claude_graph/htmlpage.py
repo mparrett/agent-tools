@@ -67,8 +67,11 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 .legend .any { border-style: dashed; }
 .legend button[data-p]::before { content: ""; display: inline-block; width: 10px; height: 10px;
   border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-#chartrow { display: flex; align-items: flex-start; border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule); background: var(--panel); }
+/* Inset from the window: the chart opens scrolled to the newest work, so a gutter at
+   the axis start alone never shows; the panel itself has to stop short of the edges. */
+#chartrow { display: flex; align-items: flex-start; margin: 0 16px; border: 1px solid var(--rule);
+  border-radius: 8px; overflow: hidden; background: var(--panel); }
+@media (max-width: 860px) { #chartrow { margin: 0 8px; } }
 #chartwrap { overflow-x: auto; flex: 1 1 auto; min-width: 0; }
 #frontier { position: relative; flex: 0 0 240px; border-left: 1px solid var(--rule); }
 @media (max-width: 860px) { #frontier { flex-basis: 128px; } #frontier .fq { display: none; } }
