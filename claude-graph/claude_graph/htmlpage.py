@@ -73,6 +73,9 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
   border-radius: 8px; overflow: hidden; background: var(--panel); }
 @media (max-width: 860px) { #chartrow { margin: 0 8px; } }
 #chartwrap { overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+/* Zoomed out narrower than the panel, the chart hugs the right, next to the frontier;
+   wider, the auto margin collapses to 0 and scrolling is unchanged. */
+#chart { display: block; margin-left: auto; }
 #frontier { position: relative; flex: 0 0 240px; border-left: 1px solid var(--rule); }
 @media (max-width: 860px) { #frontier { flex-basis: 128px; } #frontier .fq { display: none; } }
 #frontier .fh { position: absolute; top: 0; left: 8px; right: 8px; height: 20px; font-size: 11px;
