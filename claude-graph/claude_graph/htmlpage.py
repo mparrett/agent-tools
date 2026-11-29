@@ -149,21 +149,31 @@ for (const e of doc.edges) {
 // The window is drawn from activity, not from the session span: a session open for
 // weeks would otherwise stretch the axis until the window's real work is a sliver.
 const dated = sessions.filter(s => s.segs.length);
-const allSegTimes = dated.flatMap(s => s.segs.flat());
 // The axis also stops at the window's lower bound when the document has one: older
 // segments of a session that is still running would otherwise pull it back weeks.
 const ws = t(doc.window_start);
-const t1 = allSegTimes.length ? Math.max(...allSegTimes) : Date.now();
-let t0 = allSegTimes.length ? Math.min(...allSegTimes) : t1 - 864e5;
+// A loop, not Math.min(...all): spreading every segment as an argument overflows the
+// call stack on a whole-store seed document.
+let lo = Infinity, hi = -Infinity;
+for (const s of dated) for (const [a, b] of s.segs) { if (a < lo) lo = a; if (b > hi) hi = b; }
+const anyDated = hi > -Infinity;
+const t1 = anyDated ? hi : Date.now();
+let t0 = anyDated ? lo : t1 - 864e5;
 if (!isNaN(ws) && ws > t0 && ws < t1) t0 = ws;
-const lanes = Math.max(1, ...dated.map(s => s.lane + 1));
+// Everything drawn uses only in-window activity, clipped at t0, so arcs, lineage hops
+// and the jump-to-selection scroll never anchor on a segment left of the axis, and a
+// session whose work all predates the window takes no lane.
+for (const s of sessions) s.vis = s.segs.filter(([, b]) => b >= t0).map(([a, b]) => [Math.max(a, t0), b]);
+const shown = sessions.filter(s => s.vis.length);
+let lanes = 1;
+for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 let pxPerHour = Math.max(6, Math.min(80, (window.innerWidth - LEFT - RIGHT) / Math.max(1, (t1 - t0) / 36e5)));
 let selected = null;
 
 const summary = document.getElementById("summary");
 const pk = doc.peak_concurrency || {};
 summary.textContent = [
-  allSegTimes.length ? fmtDay(t0) + " → " + fmtDay(t1) : "no dated activity",
+  anyDated ? fmtDay(t0) + " → " + fmtDay(t1) : "no shown activity",
   sessions.length + " sessions" + (doc.window_total && doc.window_total > sessions.length ? " (of " + doc.window_total + " in window)" : ""),
   projects.length + " projects",
   pk.count ? "peak " + pk.count + " active" + (pk.at ? " (" + fmtTime(t(pk.at)) + ")" : "") : null,
@@ -219,7 +229,7 @@ function drawChart() {
 
   // /clear lineage: a dashed hop from the previous member of a pane's chain to the next.
   const chains = new Map();
-  for (const s of dated) {
+  for (const s of shown) {
     const root = s.origin || s.id;
     if (!chains.has(root)) chains.set(root, []);
     chains.get(root).push(s);
@@ -229,7 +239,7 @@ function drawChart() {
     for (let i = 1; i < members.length; i++) {
       const a = members[i - 1], b = members[i];
       const ya = laneY(a.lane) + LANE_H / 2, yb = laneY(b.lane) + LANE_H / 2;
-      const xa = x(a.segs[a.segs.length - 1][1]), xb = x(b.segs[0][0]);
+      const xa = x(a.vis[a.vis.length - 1][1]), xb = x(b.vis[0][0]);
       svg.append(el("svg:path", {d: `M${xa},${ya} C${(xa + xb) / 2},${ya} ${(xa + xb) / 2},${yb} ${xb},${yb}`, class: "lineage" + (focus && !(focus.has(a.id) && focus.has(b.id)) ? " dim" : "")}));
     }
   }
@@ -238,23 +248,22 @@ function drawChart() {
   // lane leaves room for it; otherwise neighbours' ids print on top of each other.
   const labelRoom = new Map();
   const byLane = new Map();
-  for (const s of dated) { if (!byLane.has(s.lane)) byLane.set(s.lane, []); byLane.get(s.lane).push(s); }
+  for (const s of shown) { if (!byLane.has(s.lane)) byLane.set(s.lane, []); byLane.get(s.lane).push(s); }
   for (const ls of byLane.values()) {
-    ls.sort((a, b) => a.segs[0][0] - b.segs[0][0]);
+    ls.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
     ls.forEach((s, i) => {
       const next = ls[i + 1];
-      labelRoom.set(s.id, !next || x(next.segs[0][0]) - x(s.segs[s.segs.length - 1][1]) > 64);
+      labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > 64);
     });
   }
 
-  for (const s of dated) {
-    if (s.segs[s.segs.length - 1][1] < t0) continue;  // all activity before the window
+  for (const s of shown) {
     const y = laneY(s.lane) + LANE_H / 2;
     const off = !matches(s) || (focus && !focus.has(s.id));
     const grp = el("svg:g", {class: (off ? "dim" : "") + (s.id === selected ? " chosen" : "")});
-    const first = s.segs[0][0], last = s.segs[s.segs.length - 1][1];
+    const first = s.vis[0][0], last = s.vis[s.vis.length - 1][1];
     grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
-    for (const [a, b] of s.segs) {
+    for (const [a, b] of s.vis) {
       const r = el("svg:rect", {x: x(a), y: y - 7, width: Math.max(2, x(b) - x(a)), height: 14, rx: 3, fill: color.get(s.project || "?"), class: "seg"});
       r.addEventListener("mousemove", ev => tip(ev, s));
       r.addEventListener("mouseleave", () => tip(null));
@@ -266,13 +275,13 @@ function drawChart() {
   }
 
   // Edges of the selection: arcs from it to every session it shares an artifact with.
-  if (selected && byId.get(selected).segs.length) {
+  if (selected && byId.get(selected).vis.length) {
     const s = byId.get(selected);
-    const sx = x(s.segs[0][0]), sy = laneY(s.lane) + LANE_H / 2;
+    const sx = x(s.vis[0][0]), sy = laneY(s.lane) + LANE_H / 2;
     for (const {other} of neighbors.get(selected)) {
       const o = byId.get(other);
-      if (!o || !o.segs.length) continue;
-      const ox = x(o.segs[0][0]), oy = laneY(o.lane) + LANE_H / 2;
+      if (!o || !o.vis.length) continue;
+      const ox = x(o.vis[0][0]), oy = laneY(o.lane) + LANE_H / 2;
       const lift = Math.min(60, 10 + Math.abs(ox - sx) / 8);
       svg.append(el("svg:path", {d: `M${sx},${sy} Q${(sx + ox) / 2},${Math.min(sy, oy) - lift} ${ox},${oy}`, class: "edge"}));
     }
@@ -357,9 +366,9 @@ function select(id) {
   redraw();
   if (selected) {
     const s = byId.get(selected);
-    if (s.segs.length) {
+    if (s.vis.length) {
       const wrap = document.getElementById("chartwrap");
-      const sx = x(s.segs[0][0]);
+      const sx = x(s.vis[0][0]);
       if (sx < wrap.scrollLeft || sx > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = sx - 40;
     }
   }
