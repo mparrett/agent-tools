@@ -435,7 +435,8 @@ JS = """
   document.addEventListener('click', function (e){ var row = e.target.closest && e.target.closest('.arow'); if (row) go(parseInt(row.dataset.goto, 10)); });
   window.addEventListener('hashchange', function () { var h = fromHash(); if (h !== null && h !== idx) go(h); });
 
-  // Find: "/" opens; Enter / n go to the next slide whose text matches, Shift+Enter / N back.
+  // Find: "/" opens; Enter / n go to the next slide whose text matches, Shift+Enter / N / p
+  // back. Esc closes the box and keeps the search for n/p; a second Esc ends it.
   // Matching uses textContent, so folded chips count; matched chips open on arrival.
   var find = document.getElementById('find'), fq = document.getElementById('fq'), fc = document.getElementById('fc');
   var texts = null, query = '', hits = [];
@@ -494,9 +495,11 @@ JS = """
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('#reply, textarea')) return;  // in the reply bar
     if (e.key === '/') { e.preventDefault(); find.classList.add('on'); fq.focus(); fq.select(); return; }
-    // While a search is active, n and p (and N) step through its matches.
-    if (e.key === 'n' && query) { e.preventDefault(); step(1); return; }
-    if ((e.key === 'N' || e.key === 'p') && query) { e.preventDefault(); step(-1); return; }
+    // While a search with matches is active, n and p (and N) step through them; one
+    // that matched nothing leaves n and p on slides. N needs Shift, as G and C do.
+    var searching = query && hits.length;
+    if (e.key === 'n' && searching) { e.preventDefault(); step(1); return; }
+    if (((e.key === 'N' && e.shiftKey) || e.key === 'p') && searching) { e.preventDefault(); step(-1); return; }
     if (e.key === 'Escape') { if (find.classList.contains('on')) closeFind(); else clearFind(); return; }
     if (e.key === 'ArrowRight' || e.key === 'j' || e.key === 'l' || e.key === ']' || e.key === 'n' || e.key === 'PageDown') { e.preventDefault(); go(idx + 1); }
     else if (e.key === 'ArrowLeft' || e.key === 'k' || e.key === 'h' || e.key === '[' || e.key === 'p' || e.key === 'PageUp') { e.preventDefault(); go(idx - 1); }
@@ -1117,10 +1120,10 @@ def render(
   {reply}
   <div class="rail">
     <button class="dens" id="dens" data-keys="c · C" title="Chip density: rows, inline, compact (c, C back)"><span class="dens-k">chips: </span><span id="densv">rows</span></button>
-    <button class="nav" id="prev" data-keys="← k h [ p" aria-label="Previous slide" title="Previous (← k h [ p)">‹</button>
+    <button class="nav" id="prev" data-keys="← k h [ p" aria-label="Previous slide" title="Previous (← k h [ p; while searching, p is the previous match)">‹</button>
     <div class="track"><div class="fill" id="fill"></div></div>
     <span class="pos" id="pos">00 / {counter_total:02d}</span>
-    <button class="nav" id="next" data-keys="→ j l ] n" aria-label="Next slide" title="Next (→ j l ] n)">›</button>
+    <button class="nav" id="next" data-keys="→ j l ] n" aria-label="Next slide" title="Next (→ j l ] n; while searching, n is the next match)">›</button>
     <button class="nav" id="last" data-keys="G End" aria-label="Last slide" title="Last (End G); $ scrolls to the slide's end">»</button>
     <button class="nav help" id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
   </div>
