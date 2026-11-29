@@ -78,6 +78,13 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #frontier .fr.on { background: color-mix(in srgb, var(--sel) 16%, transparent); }
 #frontier .fr.dim { opacity: .3; }
 #frontier .fq { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+#frontier .ftog { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0;
+  padding: 0; cursor: pointer; }
+#frontier .ftog:hover { color: var(--fg); }
+#frontier.collapsed { flex-basis: 30px; }
+#frontier.collapsed .fh { left: 0; right: 0; text-align: center; }
+#frontier.collapsed .fr { justify-content: center; padding: 0; }
+#frontier.collapsed .fr > :not(.dot) { display: none; }
 .pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; cursor: pointer; }
 span.pill { padding: 0 6px; border-radius: 999px; border: 1px solid var(--rule);
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--fg); }
@@ -182,29 +189,35 @@ function el(tag, attrs, text) {
   return n;
 }
 
-// Id pills read "c8…" until clicked; a click expands that id everywhere it shows and
-// copies the full session id, which is what `claude --resume` and claude-ls take.
-const expanded = new Set();
-const pillText = id => expanded.has(id) ? short(id) : id.slice(0, 2) + "…";
+// Id pills: a click toggles that one pill between "c8…" and "c809d7c9" and copies the
+// full session id, which is what `claude --resume` and claude-ls take. The chart and
+// the frontier keep separate state: chart pills start short (they crowd the lanes),
+// frontier pills start long (the column has room, and the id is what you came for).
+const chartOpen = new Set();
+const frontierShut = new Set();
+const pillText = (id, open) => open ? short(id) : id.slice(0, 2) + "…";
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
 function toast(msg, ms = 1400) {
   toastEl.textContent = msg; toastEl.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
 }
-function pillClick(id, ev) {
+function pillClick(id, ev, state, redrawPart) {
   ev.stopPropagation();
-  expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+  state.has(id) ? state.delete(id) : state.add(id);
+  redrawPart();
+  copyId(id);
+}
+function copyId(id) {
   // No clipboard (an insecure context, a denied permission): say so, and leave the id
   // up long enough to select by hand, so a failed copy can't pass for a working one.
   const failed = () => toast("copy failed: " + id, 6000);
   if (navigator.clipboard) navigator.clipboard.writeText(id).then(() => toast("copied " + id), failed);
   else failed();
-  drawChart(); drawFrontier();
 }
-function htmlPill(id) {
-  const p = el("span", {class: "pill", title: id + " (click to expand and copy)"}, pillText(id));
-  p.addEventListener("click", ev => pillClick(id, ev));
+function frontierPill(id) {
+  const p = el("span", {class: "pill", title: id + " (click to toggle and copy)"}, pillText(id, !frontierShut.has(id)));
+  p.addEventListener("click", ev => pillClick(id, ev, frontierShut, drawFrontier));
   return p;
 }
 
@@ -308,7 +321,7 @@ keyItem("open, idle", sv => sv.append(el("svg:line", {x1: 2, x2: 26, y1: 7, y2: 
 keyItem("/clear: same pane, next session", sv => sv.append(el("svg:path", {d: "M2,3 C14,3 14,11 26,11", class: "lineage"})));
 keyItem("shares a PR, branch or file with the selection", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
 keyItem("faded: filtered out, or unrelated to the selection", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)", class: "dim"})));
-keyItem("session id: click to expand and copy", sv => {
+keyItem("session id: click to toggle and copy", sv => {
   const g = el("svg:g", {class: "pill"});
   g.append(el("svg:rect", {x: 1, y: 0, width: 26, height: 14, rx: 7}), el("svg:text", {x: 6, y: 10.5}, "c8…"));
   sv.append(g);
@@ -380,14 +393,14 @@ function drawChart() {
     ls.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
     ls.forEach((s, i) => {
       const next = ls[i + 1];
-      labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > (expanded.has(s.id) ? 64 : 34));
+      labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > (chartOpen.has(s.id) ? 64 : 34));
     });
   }
 
-  // Pills get a layer under every session's bars: a selected or expanded pill is drawn
-  // even without room, and on top it would take clicks meant for the next bar.
+  // Pills are drawn last so no bar covers them; overlap is fine, their fill is 80%
+  // opaque. A selected or opened pill is drawn even without room, so where one sits on
+  // another session's bar, its click handler hands the click to that bar.
   const pillLayer = el("svg:g");
-  svg.append(pillLayer);
   for (const s of shown) {
     const y = laneY(s.lane) + LANE_H / 2;
     const off = !matches(s) || (focus && !focus.has(s.id));
@@ -395,23 +408,29 @@ function drawChart() {
     const first = s.vis[0][0], last = s.vis[s.vis.length - 1][1];
     grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
     for (const [a, b] of s.vis) {
-      const r = el("svg:rect", {x: x(a), y: y - 7, width: Math.max(2, x(b) - x(a)), height: 14, rx: 3, fill: color.get(s.project || "?"), class: "seg"});
+      const r = el("svg:rect", {x: x(a), y: y - 7, width: Math.max(2, x(b) - x(a)), height: 14, rx: 3, fill: color.get(s.project || "?"), class: "seg", "data-id": s.id});
       r.addEventListener("mousemove", ev => tip(ev, s));
       r.addEventListener("mouseleave", () => tip(null));
       r.addEventListener("click", () => select(s.id));
       grp.append(r);
     }
-    if (labelRoom.get(s.id) || s.id === selected || expanded.has(s.id)) {
-      const txt = pillText(s.id);
+    if (labelRoom.get(s.id) || s.id === selected || chartOpen.has(s.id)) {
+      const txt = pillText(s.id, chartOpen.has(s.id));
       const pill = el("svg:g", {class: "pill" + (off ? " dim" : "")});
-      pill.append(el("svg:title", {}, s.id + " (click to expand and copy)"),
+      pill.append(el("svg:title", {}, s.id + " (click to toggle and copy)"),
         el("svg:rect", {x: x(last) + 4, y: y - 7, width: txt.length * 6.1 + 10, height: 14, rx: 7}),
         el("svg:text", {x: x(last) + 9, y: y + 3.5}, txt));
-      pill.addEventListener("click", ev => pillClick(s.id, ev));
+      pill.addEventListener("click", ev => {
+        const under = document.elementsFromPoint(ev.clientX, ev.clientY)
+          .find(n => n.classList && n.classList.contains("seg") && n.dataset.id !== s.id);
+        if (under) { ev.stopPropagation(); select(under.dataset.id); return; }
+        pillClick(s.id, ev, chartOpen, drawChart);
+      });
       pillLayer.append(pill);
     }
     svg.append(grp);
   }
+  svg.append(pillLayer);
 
   // Edges of the selection: arcs from it to every session it shares an artifact with.
   if (selected && byId.get(selected).vis.length) {
@@ -432,8 +451,23 @@ function drawChart() {
 // Rows sit at the same y as their lanes and dim/select like the chart does.
 const frontier = document.getElementById("frontier");
 function fmtAgo(ms) { return ms < 60000 ? "now" : fmtDur(ms) + " ago"; }
+// Collapsed, the column keeps only each lane's color dot, so the chart gets the width
+// back but the lanes still read as having a frontier. Remembered like the theme.
+const FRONTIER_KEY = "claude-graph-frontier";
+let frontierCollapsed = false;
+try { frontierCollapsed = localStorage.getItem(FRONTIER_KEY) === "collapsed"; } catch (e) { /* storage blocked */ }
+function toggleFrontier() {
+  frontierCollapsed = !frontierCollapsed;
+  try { localStorage.setItem(FRONTIER_KEY, frontierCollapsed ? "collapsed" : "open"); } catch (e) { /* storage blocked */ }
+  drawFrontier();
+}
 function drawFrontier() {
-  frontier.replaceChildren(el("div", {class: "fh"}, "frontier"));
+  frontier.classList.toggle("collapsed", frontierCollapsed);
+  const tog = el("button", {class: "ftog", title: frontierCollapsed ? "expand the frontier" : "collapse the frontier", "aria-expanded": String(!frontierCollapsed)}, frontierCollapsed ? "«" : "frontier »");
+  tog.addEventListener("click", toggleFrontier);
+  const head = el("div", {class: "fh"});
+  head.append(tog);
+  frontier.replaceChildren(head);
   frontier.style.height = (laneY(lanes) + 8) + "px";
   const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;
   const latest = new Map();
@@ -448,7 +482,7 @@ function drawFrontier() {
     const row = el("div", {class: "fr" + (off ? " dim" : "") + (s.id === selected ? " on" : "")});
     row.style.top = (laneY(lane) + 2) + "px"; row.style.height = (LANE_H - 4) + "px";
     const dot = el("span", {class: "dot"}); dot.style.setProperty("--c", color.get(s.project || "?"));
-    row.append(dot, htmlPill(s.id), el("span", {class: "meta"}, fmtAgo(Date.now() - end)), el("span", {class: "fq"}, s.first_user || s.project || ""));
+    row.append(dot, frontierPill(s.id),el("span", {class: "meta"}, fmtAgo(Date.now() - end)), el("span", {class: "fq"}, s.first_user || s.project || ""));
     row.title = (s.project || "?") + " · last " + fmtTime(end);
     row.addEventListener("click", () => select(s.id));
     frontier.append(row);
