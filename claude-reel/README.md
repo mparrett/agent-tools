@@ -27,7 +27,7 @@ claude-reel <id> --live --tailscale                # ...and on the tailnet, for 
 With the project installed, `uv run claude-reel …` works via the `[project.scripts]`
 entry; `python -m claude_reel …` also works.
 
-In the deck: `←`/`→` (or `j`/`k`, `l`/`h`, `]`/`[`, space) to move, `»`, End or `G` for
+In the deck: `←`/`→` (or `j`/`k`, `l`/`h`, `]`/`[`, `n`/`p`, space) to move, `»`, End or `G` for
 the last slide, `$` to the end of the current slide and `0` back to its top, `e` to expand every chip on a slide,
 `g` for the agenda. Chips are folded by default (`--density firehose` opens them).
 `c` (or the `chips:` button) cycles how chips show, `C` backwards: rows, one per line; inline, side by
@@ -37,7 +37,8 @@ remembered in the browser. `?` (or the rail's `?` button) shows each control's k
 keys that have no control, for a few seconds. `t` (or the button in the top bar) cycles the theme: auto
 (follows the OS), light, dark; also remembered. `/` finds text across every slide,
 folded chips included; Enter or `n` jumps to the next
-matching slide, Shift+Enter or `N` back. The URL tracks the slide (`deck.html#s42`), so a
+matching slide, Shift+Enter, `N` or `p` back. Esc closes the find box and keeps the
+search for `n`/`p`; a second Esc ends it, and `n`/`p` move between slides again. The URL tracks the slide (`deck.html#s42`), so a
 link opens on that slide.
 
 **Live.** `--live` serves the deck from `127.0.0.1` instead of writing a file, and

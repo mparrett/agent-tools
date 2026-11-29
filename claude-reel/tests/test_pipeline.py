@@ -657,13 +657,15 @@ def test_extra_navigation_keys_do_what_they_say(tmp_path):
         ("']'", "go(idx + 1)"),
         ("'h'", "go(idx - 1)"),
         ("'['", "go(idx - 1)"),
+        ("'n'", "go(idx + 1)"),
+        ("'p'", "go(idx - 1)"),
         ("'G' && e.shiftKey", "go(last)"),
         ("'$'", "scrollSlide(true)"),
         ("'0'", "scrollSlide(false)"),
         ("'C' && e.shiftKey", "cycleDensity(-1)"),
     ):
-        bound = [ln for ln in lines if f"e.key === {key}" in ln]
-        assert bound and action in bound[0], (key, action)
+        # n also steps through search matches, so look for the line that pairs them.
+        assert any(f"e.key === {key}" in ln and action in ln for ln in lines), (key, action)
 
 
 def test_question_mark_shows_key_hints_for_every_control(tmp_path):

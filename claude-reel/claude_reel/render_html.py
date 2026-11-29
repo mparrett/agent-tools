@@ -340,8 +340,8 @@ HINTS_JS = """
     ['$ · 0', 'end / top of this slide'],
     ['g · Home', 'first slide (the agenda)'],
     ['e', 'open or fold every chip on the slide'],
-    ['/', 'find; Enter or n next, N previous'],
-    ['Esc', 'close find']
+    ['/', 'find; then n next match, p or N previous'],
+    ['Esc', 'close find; again to end the search']
   ];
   if (document.getElementById('reply')) ROWS.push(['Enter', 'send the reply · Shift+Enter new line']);
   card.innerHTML = '<table>' + ROWS.map(function (r){ return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>';
@@ -435,7 +435,8 @@ JS = """
   document.addEventListener('click', function (e){ var row = e.target.closest && e.target.closest('.arow'); if (row) go(parseInt(row.dataset.goto, 10)); });
   window.addEventListener('hashchange', function () { var h = fromHash(); if (h !== null && h !== idx) go(h); });
 
-  // Find: "/" opens; Enter / n go to the next slide whose text matches, Shift+Enter / N back.
+  // Find: "/" opens; Enter / n go to the next slide whose text matches, Shift+Enter / N / p
+  // back. Esc closes the box and keeps the search for n/p; a second Esc ends it.
   // Matching uses textContent, so folded chips count; matched chips open on arrival.
   var find = document.getElementById('find'), fq = document.getElementById('fq'), fc = document.getElementById('fc');
   var texts = null, query = '', hits = [];
@@ -468,6 +469,12 @@ JS = """
     fc.textContent = (hits.indexOf(j) + 1) + ' / ' + hits.length;
   }
   function closeFind(){ find.classList.remove('on'); fq.blur(); }
+  // A second Esc, with the box already closed, ends the search: n and p go back to
+  // moving between slides.
+  function clearFind(){
+    fq.value = ''; search('');
+    document.querySelectorAll('.hit').forEach(function (x){ x.classList.remove('hit'); });
+  }
   fq.addEventListener('input', function (){ search(fq.value); });
   fq.addEventListener('keydown', function (e){
     if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
@@ -488,11 +495,14 @@ JS = """
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('#reply, textarea')) return;  // in the reply bar
     if (e.key === '/') { e.preventDefault(); find.classList.add('on'); fq.focus(); fq.select(); return; }
-    if (e.key === 'n' && query) { e.preventDefault(); step(1); return; }
-    if (e.key === 'N' && query) { e.preventDefault(); step(-1); return; }
-    if (e.key === 'Escape') { closeFind(); return; }
-    if (e.key === 'ArrowRight' || e.key === 'j' || e.key === 'l' || e.key === ']' || e.key === 'PageDown') { e.preventDefault(); go(idx + 1); }
-    else if (e.key === 'ArrowLeft' || e.key === 'k' || e.key === 'h' || e.key === '[' || e.key === 'PageUp') { e.preventDefault(); go(idx - 1); }
+    // While a search with matches is active, n and p (and N) step through them; one
+    // that matched nothing leaves n and p on slides. N needs Shift, as G and C do.
+    var searching = query && hits.length;
+    if (e.key === 'n' && searching) { e.preventDefault(); step(1); return; }
+    if (((e.key === 'N' && e.shiftKey) || e.key === 'p') && searching) { e.preventDefault(); step(-1); return; }
+    if (e.key === 'Escape') { if (find.classList.contains('on')) closeFind(); else clearFind(); return; }
+    if (e.key === 'ArrowRight' || e.key === 'j' || e.key === 'l' || e.key === ']' || e.key === 'n' || e.key === 'PageDown') { e.preventDefault(); go(idx + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'k' || e.key === 'h' || e.key === '[' || e.key === 'p' || e.key === 'PageUp') { e.preventDefault(); go(idx - 1); }
     else if (e.key === ' ') { e.preventDefault(); go(idx + (e.shiftKey ? -1 : 1)); }
     else if (e.key === 'g' || e.key === 'Home') { e.preventDefault(); go(0); }
     // G and C need Shift: with Caps Lock on, a plain g or c arrives as G or C, and
@@ -1110,10 +1120,10 @@ def render(
   {reply}
   <div class="rail">
     <button class="dens" id="dens" data-keys="c · C" title="Chip density: rows, inline, compact (c, C back)"><span class="dens-k">chips: </span><span id="densv">rows</span></button>
-    <button class="nav" id="prev" data-keys="← k h [" aria-label="Previous slide" title="Previous (← k h [)">‹</button>
+    <button class="nav" id="prev" data-keys="← k h [ p" aria-label="Previous slide" title="Previous (← k h [ p; while searching, p is the previous match)">‹</button>
     <div class="track"><div class="fill" id="fill"></div></div>
     <span class="pos" id="pos">00 / {counter_total:02d}</span>
-    <button class="nav" id="next" data-keys="→ j l ]" aria-label="Next slide" title="Next (→ j l ])">›</button>
+    <button class="nav" id="next" data-keys="→ j l ] n" aria-label="Next slide" title="Next (→ j l ] n; while searching, n is the next match)">›</button>
     <button class="nav" id="last" data-keys="G End" aria-label="Last slide" title="Last (End G); $ scrolls to the slide's end">»</button>
     <button class="nav help" id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
   </div>
