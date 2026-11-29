@@ -77,22 +77,42 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
    wider, the auto margin collapses to 0 and scrolling is unchanged. */
 #chart { display: block; margin-left: auto; }
 #frontier { position: relative; flex: 0 0 240px; border-left: 1px solid var(--rule); }
-@media (max-width: 860px) { #frontier { flex-basis: 128px; } #frontier .fq { display: none; } }
 #frontier .fh { position: absolute; top: 0; left: 8px; right: 8px; height: 20px; font-size: 11px;
   color: var(--muted); line-height: 20px; }
-#frontier .fr { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 6px;
-  padding: 0 8px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; }
-#frontier .fr:hover { background: color-mix(in srgb, var(--sel) 8%, transparent); }
-#frontier .fr.on { background: color-mix(in srgb, var(--sel) 16%, transparent); }
+#frontier .fr { position: absolute; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 2px 6px; padding: 0 8px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+#frontier .fr:hover { background: color-mix(in srgb, var(--sel) 8%, var(--panel)); }
 #frontier .fr.dim { opacity: .3; }
-#frontier .fq { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+/* Closed rows stay on one line (wrapping would hide the time on the clipped second
+   line); the time gives way first when the column is narrow. */
+#frontier .fr:not(.on) { flex-wrap: nowrap; }
+#frontier .fr .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The selected row opens over the rows below it rather than pushing them down, so
+   every other row stays level with its lane. */
+#frontier .fr.on { background: color-mix(in srgb, var(--sel) 16%, var(--panel)); z-index: 3;
+  padding: 4px 8px 6px; box-shadow: 0 6px 14px rgba(0,0,0,.18); }
+#frontier .fchip { flex: none; width: 12ch; overflow: hidden; text-overflow: ellipsis; font-size: 11px;
+  padding: 0 6px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 60%, var(--rule));
+  background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--fg); }
+#frontier .fchip::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  margin-right: 4px; vertical-align: 0; background: var(--c); }
+#frontier .fq { flex-basis: 100%; white-space: normal; color: var(--muted); line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 #frontier .ftog { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0;
   padding: 0; cursor: pointer; }
 #frontier .ftog:hover { color: var(--fg); }
+/* Collapsed, and on a phone, the chip shrinks to its dot. */
+#frontier.collapsed .fchip { width: auto; padding: 0; border: 0; background: none;
+  font-size: 0; }
+#frontier.collapsed .fchip::before { margin: 0; width: 10px; height: 10px; }
+@media (max-width: 860px) {
+  #frontier { flex-basis: 150px; }
+  #frontier .fchip { width: auto; padding: 0; border: 0; background: none; font-size: 0; }
+}
 #frontier.collapsed { flex-basis: 30px; }
 #frontier.collapsed .fh { left: 0; right: 0; text-align: center; }
-#frontier.collapsed .fr { justify-content: center; padding: 0; }
-#frontier.collapsed .fr > :not(.dot) { display: none; }
+#frontier.collapsed .fr, #frontier.collapsed .fr.on { justify-content: center; padding: 0; box-shadow: none; }
+#frontier.collapsed .fr > :not(.fchip) { display: none; }
 .pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; cursor: pointer; }
 span.pill { padding: 0 6px; border-radius: 999px; border: 1px solid var(--rule);
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--fg); }
@@ -493,10 +513,16 @@ function drawFrontier() {
     const end = s.vis[s.vis.length - 1][1];
     const off = !matches(s) || (focus && !focus.has(s.id));
     const row = el("div", {class: "fr" + (off ? " dim" : "") + (s.id === selected ? " on" : "")});
-    row.style.top = (laneY(lane) + 2) + "px"; row.style.height = (LANE_H - 4) + "px";
-    const dot = el("span", {class: "dot"}); dot.style.setProperty("--c", color.get(s.project || "?"));
-    row.append(dot, frontierPill(s.id),el("span", {class: "meta"}, fmtAgo(Date.now() - end)), el("span", {class: "fq"}, s.first_user || s.project || ""));
-    row.title = (s.project || "?") + " · last " + fmtTime(end);
+    const open = s.id === selected;
+    row.style.top = (laneY(lane) + 2) + "px";
+    // A closed row is exactly one lane tall; the open one grows to fit its prompt.
+    row.style[open ? "minHeight" : "height"] = (LANE_H - 4) + "px";
+    const project = s.project || "?";
+    const chip = el("span", {class: "fchip", title: project}, project);
+    chip.style.setProperty("--c", color.get(project));
+    row.append(chip, frontierPill(s.id), el("span", {class: "meta"}, fmtAgo(Date.now() - end)));
+    if (open) row.append(el("div", {class: "fq"}, s.first_user || "(no prompt recorded)"));
+    row.title = project + " · last " + fmtTime(end) + (open ? "" : " · tap for the prompt");
     row.addEventListener("click", () => select(s.id));
     frontier.append(row);
   }
