@@ -19,6 +19,7 @@ python -m claude_graph file <substr>  # which sessions EDITED files matching thi
 python -m claude_graph scan           # the artifact-group map (v1's default)
 python -m claude_graph json           # the canonical JSON document
 python -m claude_graph --json <id>    # same document, scoped to a seed's cluster
+python -m claude_graph html 3d --open # a static HTML page drawn from that document
 ```
 
 With the project installed, `uv run claude-graph …` works via the `[project.scripts]`
@@ -71,7 +72,18 @@ store by default so old co-members aren't missed (bound it with `--days`/`--sinc
 and a wall-clock `concurrent` flag), `lineage` (each `/clear`ed session and the root
 it came from; sessions also carry `origin`), and the peak-concurrency stat. The terminal
 renderers and this exporter are two views over the same model, so a frontend consumes
-exactly what the terminal shows.
+exactly what the terminal shows. `window_start` records the window's lower bound
+(timeline view) so a drawing can stop there instead of at a long-lived session's
+oldest activity.
+
+### HTML
+
+`html [window|id]` writes one self-contained page (no CDN, no build step) that embeds
+the JSON document and draws it: a time × lane chart of activity segments, `/clear`
+lineage as dashed links, the sessions a selection shares artifacts with as arcs, and a
+filterable session list. It writes `$XDG_CACHE_HOME/claude-graph/timeline.html` and
+prints the path; `-o FILE` picks the file (`-o -` for stdout) and `--open` opens it.
+The page reads only the document, so another frontend can do the same.
 
 ## Flags
 
@@ -110,7 +122,8 @@ extracted into a shared core, only that one file changes.
 - `timeline.py` — lanes (active-overlap coloring), per-session links, peak concurrency.
 - `render.py` — the timeline, the scan tree, and the session-rooted seed.
 - `export.py` — the canonical JSON document.
-- `cli.py` — entry point: timeline/scan/seed/json dispatch (v1 invocations still work).
+- `htmlpage.py` — the static HTML page over that document.
+- `cli.py` — entry point: timeline/scan/seed/json/html dispatch (v1 invocations still work).
 
 Requires claude-ls beside it in the agent-tools monorepo, or `$CLAUDE_LS_PATH` pointing
 at `claude-ls.py`.

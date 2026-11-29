@@ -7,6 +7,7 @@ descriptions) is data here, not markup; consumers do their own escaping.
 """
 
 import json
+from datetime import datetime, timezone
 
 from .graph import group_weight, is_scaffold_group
 from .timeline import assign_lanes, peak_concurrency, segments_overlap
@@ -34,12 +35,17 @@ def _session_dict(rec, lane):
     }
 
 
-def graph_to_doc(graph, *, seed=None, scope=None, query=None, window_total=None) -> dict:
+def graph_to_doc(
+    graph, *, seed=None, scope=None, query=None, window_total=None, window_start=None
+) -> dict:
     """The export document. With `seed` (one id) or `scope` (a set of ids), scoped to
     those sessions' cluster — them plus every session sharing a group with them; a
     `file <substr>` lookup passes its matches as `scope` and echoes the pattern as
     `query`. `window_total` reports how many sessions matched the window before any
-    `-n` cap, so consumers can tell a full picture from a truncated one."""
+    `-n` cap, so consumers can tell a full picture from a truncated one.
+    `window_start` (unix seconds) is the window's lower bound, when there is one: a
+    long-lived session carries activity from weeks back, so a drawing that wants to
+    show only the window needs the bound, not just the sessions in it."""
     records = dict(graph.records)
     groups = list(graph.groups)
     if seed is not None:
@@ -75,6 +81,11 @@ def graph_to_doc(graph, *, seed=None, scope=None, query=None, window_total=None)
         "seed": seed,
         "query": query,
         "window_total": window_total,
+        "window_start": (
+            datetime.fromtimestamp(window_start, timezone.utc).isoformat()
+            if window_start is not None
+            else None
+        ),
         "sessions": [_session_dict(r, lanes.get(r.id, 0)) for r in recs],
         "groups": [
             {
