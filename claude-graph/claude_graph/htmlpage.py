@@ -22,6 +22,14 @@ _TEMPLATE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
+<script>
+// Apply a saved theme before first paint; the main script runs after the embedded
+// document is parsed, which on a big page is long enough to flash the other theme.
+try {
+  const th = localStorage.getItem("claude-graph-theme");
+  if (th === "light" || th === "dark") document.documentElement.dataset.theme = th;
+} catch (e) { /* storage blocked: auto until the toggle is used */ }
+</script>
 <style>
 :root {
   --bg: #fbfbfa; --fg: #1f2328; --muted: #6b7280; --rule: #e5e7eb; --panel: #ffffff;
@@ -85,8 +93,8 @@ g.pill text { fill: var(--fg); font-size: 10px; }
 .controls .seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg);
   color: var(--bg); padding: 6px 12px; border-radius: 6px; font-size: 12px; opacity: 0;
-  transition: opacity .2s; pointer-events: none; z-index: 20; }
-#toast.show { opacity: .92; }
+  transition: opacity .2s; pointer-events: none; z-index: 20; user-select: all; }
+#toast.show { opacity: .92; pointer-events: auto; }
 svg text { fill: var(--muted); font-size: 11px; }
 .grid { stroke: var(--rule); }
 .span { stroke: var(--span); stroke-width: 2; }
@@ -180,16 +188,18 @@ const expanded = new Set();
 const pillText = id => expanded.has(id) ? short(id) : id.slice(0, 2) + "…";
 const toastEl = document.getElementById("toast");
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms = 1400) {
   toastEl.textContent = msg; toastEl.classList.add("show");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1400);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
 }
 function pillClick(id, ev) {
   ev.stopPropagation();
   expanded.has(id) ? expanded.delete(id) : expanded.add(id);
-  const done = () => toast("copied " + id);
-  if (navigator.clipboard) navigator.clipboard.writeText(id).then(done, () => toast(id));
-  else toast(id);
+  // No clipboard (an insecure context, a denied permission): say so, and leave the id
+  // up long enough to select by hand, so a failed copy can't pass for a working one.
+  const failed = () => toast("copy failed: " + id, 6000);
+  if (navigator.clipboard) navigator.clipboard.writeText(id).then(() => toast("copied " + id), failed);
+  else failed();
   drawChart(); drawFrontier();
 }
 function htmlPill(id) {
@@ -374,6 +384,10 @@ function drawChart() {
     });
   }
 
+  // Pills get a layer under every session's bars: a selected or expanded pill is drawn
+  // even without room, and on top it would take clicks meant for the next bar.
+  const pillLayer = el("svg:g");
+  svg.append(pillLayer);
   for (const s of shown) {
     const y = laneY(s.lane) + LANE_H / 2;
     const off = !matches(s) || (focus && !focus.has(s.id));
@@ -389,12 +403,12 @@ function drawChart() {
     }
     if (labelRoom.get(s.id) || s.id === selected || expanded.has(s.id)) {
       const txt = pillText(s.id);
-      const pill = el("svg:g", {class: "pill"});
+      const pill = el("svg:g", {class: "pill" + (off ? " dim" : "")});
       pill.append(el("svg:title", {}, s.id + " (click to expand and copy)"),
         el("svg:rect", {x: x(last) + 4, y: y - 7, width: txt.length * 6.1 + 10, height: 14, rx: 7}),
         el("svg:text", {x: x(last) + 9, y: y + 3.5}, txt));
       pill.addEventListener("click", ev => pillClick(s.id, ev));
-      grp.append(pill);
+      pillLayer.append(pill);
     }
     svg.append(grp);
   }
