@@ -164,7 +164,7 @@ h1.title {
 .nav.help { font-family: var(--mono); font-size: 0.95rem; color: var(--muted); opacity: 0.6; }
 .nav.help:hover { opacity: 1; color: var(--amber); }
 .kb { position: fixed; z-index: 7; pointer-events: none; transform: translateX(-50%); white-space: nowrap; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; color: var(--ink); background: var(--surface2); border: 1px solid var(--amber-d); border-radius: 5px; padding: 2px 6px; box-shadow: 0 4px 12px var(--shadow); }
-.keys { position: fixed; z-index: 7; right: 22px; bottom: 76px; display: none; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.74rem; color: var(--ink-soft); }
+.keys { position: fixed; z-index: 7; right: max(22px, env(safe-area-inset-right)); bottom: calc(76px + env(safe-area-inset-bottom)); display: none; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.74rem; color: var(--ink-soft); }
 .keys.on { display: block; }
 .keys table { border-collapse: collapse; }
 .keys td { padding: 2px 0; }
@@ -218,7 +218,7 @@ h1.title {
 .sub-body .cmd { display: flex; gap: 8px; align-items: center; }
 .sub-body .cmd code { flex: 1 1 auto; font-family: var(--mono); font-size: 0.76rem; color: var(--cyan); background: var(--surface2); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; overflow-x: auto; white-space: nowrap; }
 .copy { font-family: var(--mono); font-size: 0.7rem; color: var(--amber); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; cursor: pointer; }
-.find { position: fixed; top: 58px; right: 22px; z-index: 5; display: none; align-items: center; gap: 8px; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+.find { position: fixed; top: calc(58px + env(safe-area-inset-top)); right: max(22px, env(safe-area-inset-right)); z-index: 5; display: none; align-items: center; gap: 8px; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
 .find.on { display: flex; }
 .find input { width: min(260px, 50vw); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .find input:focus { outline: 1px solid var(--amber); }
@@ -496,7 +496,7 @@ THEME_JS = """
   function paint(){
     var n = s[R.side(s)], slot = document.createElement('span');
     slot.className = 'slot'; slot.textContent = s.slot + ' · ';
-    btn.replaceChildren(slot, LABELS[n] || n);
+    btn.textContent = ''; btn.append(slot, LABELS[n] || n);  // not replaceChildren: iOS < 14 lacks it
   }
   function commit(){ R.save(s); R.apply(s); paint(); }
   function nextSlot(){ s.slot = SLOTS[(SLOTS.indexOf(s.slot) + 1) % SLOTS.length]; commit(); }
@@ -817,8 +817,11 @@ REPLY_JS = """
 (function () {
   var form = document.getElementById('reply'), box = document.getElementById('rtext');
   var btn = form.querySelector('button'), stat = document.getElementById('rstat');
-  // The full hint wraps and gets cut off on a phone, where Enter-to-send is moot.
-  if (window.matchMedia && matchMedia('(max-width: 520px)').matches) box.placeholder = 'Reply to Claude';
+  // The full hint wraps and gets cut off on a phone; it follows rotation both ways.
+  var hint = box.placeholder, narrow = window.matchMedia && matchMedia('(max-width: 520px)');
+  function fitHint(){ box.placeholder = narrow && narrow.matches ? 'Reply to Claude' : hint; }
+  if (narrow && narrow.addEventListener) narrow.addEventListener('change', fitHint);
+  fitHint();
   function grow(){ box.style.height = 'auto'; box.style.height = box.scrollHeight + 'px'; }
   function say(t, err){ stat.textContent = t; stat.className = 'rstat' + (err ? ' err' : ''); }
   box.addEventListener('input', grow);
