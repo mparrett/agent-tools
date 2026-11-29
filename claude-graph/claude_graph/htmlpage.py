@@ -49,7 +49,8 @@ try {
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-header { padding: 16px 20px 8px; }
+header { padding: 16px 20px 8px; display: flex; justify-content: space-between;
+  align-items: flex-start; gap: 12px; }
 h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 .sub { color: var(--muted); font-size: 13px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 20px; }
@@ -93,11 +94,12 @@ g.pill text { fill: var(--fg); font-size: 10px; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 .key svg { overflow: visible; }
-.seg-toggle { display: inline-flex; }
-.controls .seg-toggle button { border-radius: 0; margin-left: -1px; }
-.controls .seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.controls .seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
-.controls .seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
+.seg-toggle { display: inline-flex; flex: none; }
+.seg-toggle button { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--rule);
+  background: var(--panel); color: var(--fg); cursor: pointer; border-radius: 0; margin-left: -1px; }
+.seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
+.seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg);
   color: var(--bg); padding: 6px 12px; border-radius: 6px; font-size: 12px; opacity: 0;
   transition: opacity .2s; pointer-events: none; z-index: 20; user-select: all; }
@@ -139,8 +141,13 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 </head>
 <body>
 <header>
-  <h1>__TITLE__</h1>
-  <div class="sub" id="summary"></div>
+  <div>
+    <h1>__TITLE__</h1>
+    <div class="sub" id="summary"></div>
+  </div>
+  <span class="seg-toggle" id="theme" title="theme">
+    <button data-theme="auto">auto</button><button data-theme="light">light</button><button data-theme="dark">dark</button>
+  </span>
 </header>
 <div class="controls">
   <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="32">
@@ -148,10 +155,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <button id="zin" title="zoom the time axis in">+</button>
   <button id="zout" title="zoom the time axis out">−</button>
   <button id="clear">clear selection</button>
-  <span class="meta">theme:</span>
-  <span class="seg-toggle" id="theme">
-    <button data-theme="auto">auto</button><button data-theme="light">light</button><button data-theme="dark">dark</button>
-  </span>
 </div>
 <div class="legend" id="legend"></div>
 <div class="key" id="key"></div>
