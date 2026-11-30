@@ -121,6 +121,8 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #frontier .falign[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
 g.lit { opacity: 1; }
 g.lit .seg { stroke: var(--sel); stroke-width: 2; }
+.fdiamond { stroke: var(--panel); stroke-width: 1.5; cursor: pointer; }
+.fdiamond.dim { opacity: .3; }
 /* Collapsed, and on a phone, the chip shrinks to its dot. */
 #frontier.collapsed .fchip { width: auto; padding: 0; border: 0; background: none;
   font-size: 0; }
@@ -203,8 +205,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <button id="clear">clear selection</button>
   <span class="zoom">
     <span class="meta">zoom:</span>
-    <button id="zin" title="zoom the time axis in">+</button>
-    <button id="zout" title="zoom the time axis out">−</button>
+    <button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button>
+    <button id="zin" title="zoom the time axis in (or ⌘/Ctrl + scroll, or pinch)">+</button>
   </span>
 </div>
 <div class="legend" id="legend"><span class="meta">projects:</span></div>
@@ -228,7 +230,8 @@ const LANE_H = 26, TOP = 28, LEFT = 20, RIGHT = 72;
 const t = s => (s ? Date.parse(s) : NaN);
 const short = id => id.slice(0, 8);
 const fmtTime = ms => new Date(ms).toLocaleString([], {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"});
-const fmtDay = ms => new Date(ms).toLocaleDateString([], {weekday: "short", month: "2-digit", day: "2-digit"});
+const fmtClock = ms => new Date(ms).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const fmtDay = ms =>new Date(ms).toLocaleDateString([], {weekday: "short", month: "2-digit", day: "2-digit"});
 function fmtDur(ms) {
   const m = Math.round(ms / 60000);
   if (m < 1) return "<1m";
@@ -332,7 +335,9 @@ let selected = null;
 const summary = document.getElementById("summary");
 const pk = doc.peak_concurrency || {};
 summary.textContent = [
-  anyDated ? fmtDay(t0) + " → " + fmtDay(t1) : "no shown activity",
+  // The start is the window's own boundary; the end is the latest activity, which
+  // moves, so it carries a clock time.
+  anyDated ? fmtDay(t0) + " → " + fmtDay(t1) + " " + fmtClock(t1) : "no shown activity",
   sessions.length + " sessions" + (doc.window_total && doc.window_total > sessions.length ? " (of " + doc.window_total + " in window)" : ""),
   projects.length + " projects",
   pk.count ? "peak " + pk.count + " active" + (pk.at ? " (" + fmtTime(t(pk.at)) + ")" : "") : null,
@@ -340,6 +345,7 @@ summary.textContent = [
   doc.seed ? "seed " + short(doc.seed) : null,
   doc.query ? "file ~ " + doc.query : null,
 ].filter(Boolean).join(" · ");
+if (anyDated) summary.title = "from " + fmtTime(t0) + " to " + fmtTime(t1);
 
 // The legend doubles as the project filter: each chip toggles its project, and with
 // none chosen every project shows. Chips rather than <select multiple>, which needs
@@ -383,6 +389,9 @@ keyItem("session id: click to toggle and copy", sv => {
 });
 keyItem("right column: the frontier, each lane's latest session (or each pane chain's, when sorted)", sv => {
   sv.append(el("svg:line", {x1: 20, x2: 20, y1: 0, y2: 14, class: "grid", "stroke-width": 2}), el("svg:rect", {x: 2, y: 4, width: 14, height: 6, rx: 2, fill: "var(--muted)"}));
+});
+keyItem("on the frontier: its id is in the right column (click to show it here)", sv => {
+  sv.append(el("svg:path", {d: "M14,1 L20,7 L14,13 L8,7 Z", fill: "var(--muted)", class: "fdiamond"}));
 });
 
 function matches(s) {
@@ -444,12 +453,19 @@ function drawChart() {
   const labelRoom = new Map();
   const byLane = new Map();
   for (const s of shown) { if (!byLane.has(s.lane)) byLane.set(s.lane, []); byLane.get(s.lane).push(s); }
+  // Each lane's latest session is on the frontier. While that column is open its id is
+  // already there, so the chart marks it with a diamond instead of a second id pill.
+  const marked = new Set();
   for (const ls of byLane.values()) {
     ls.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
     ls.forEach((s, i) => {
       const next = ls[i + 1];
       labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > (chartOpen.has(s.id) ? 64 : 34));
     });
+    if (!frontierCollapsed) {
+      const end = s => s.vis[s.vis.length - 1][1];
+      marked.add(ls.reduce((a, b) => (end(b) > end(a) ? b : a)).id);
+    }
   }
 
   // Pills are drawn last so no bar covers them; overlap is fine, their fill is 80%
@@ -469,7 +485,14 @@ function drawChart() {
       r.addEventListener("click", () => select(s.id));
       grp.append(r);
     }
-    if (labelRoom.get(s.id) || s.id === selected || chartOpen.has(s.id)) {
+    if (marked.has(s.id) && !chartOpen.has(s.id)) {
+      const cx = x(last) + 9;
+      const d = el("svg:path", {d: `M${cx},${y - 6} L${cx + 6},${y} L${cx},${y + 6} L${cx - 6},${y} Z`,
+        fill: color.get(s.project || "?"), class: "fdiamond" + (off ? " dim" : "")});
+      d.append(el("svg:title", {}, s.id + " · on the frontier (click to show and copy the id)"));
+      d.addEventListener("click", ev => pillClick(s.id, ev, chartOpen, drawChart));
+      pillLayer.append(d);
+    } else if (labelRoom.get(s.id) || s.id === selected || chartOpen.has(s.id)) {
       const txt = pillText(s.id, chartOpen.has(s.id));
       const pill = el("svg:g", {class: "pill" + (off ? " dim" : "")});
       pill.append(el("svg:title", {}, s.id + " (click to toggle and copy)"),
@@ -514,8 +537,9 @@ try { frontierCollapsed = localStorage.getItem(FRONTIER_KEY) === "collapsed"; } 
 function toggleFrontier() {
   frontierCollapsed = !frontierCollapsed;
   try { localStorage.setItem(FRONTIER_KEY, frontierCollapsed ? "collapsed" : "open"); } catch (e) { /* storage blocked */ }
-  // Collapsed, there are no rows to align with, so the chart packs again.
-  if (alignLanes) { relayout(); redraw(); } else drawFrontier();
+  // Collapsed, there are no rows to align with, so the chart packs again; and its
+  // frontier diamonds give way to id pills, since the column no longer shows the ids.
+  relayout(); drawChart(); drawFrontier();
 }
 // Sort modes. "lanes" keeps one row per lane, level with it. "recent" and "project"
 // list doc.frontier, which holds each pane chain's latest session. It is computed in
@@ -807,15 +831,50 @@ function redraw() { drawChart(); drawFrontier(); drawList(); drawDetail(); }
 
 document.getElementById("q").addEventListener("input", redraw);
 document.getElementById("clear").addEventListener("click", () => { selected = null; redraw(); });
-function zoom(f) {
+// Zoom keeps one moment fixed on screen: the chart's centre for the buttons, the
+// point under the cursor for scroll and pinch. `at` is that point's x in the wrap.
+function zoom(f, at) {
   const wrap = document.getElementById("chartwrap");
-  const mid = (wrap.scrollLeft + wrap.clientWidth / 2 - LEFT) / pxPerHour;
+  if (at === undefined) at = wrap.clientWidth / 2;
+  // The svg sits right-aligned when narrower than the wrap, so measure from its edge.
+  const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
+  const hours = (at - edge() - LEFT) / pxPerHour;
   pxPerHour = Math.max(2, Math.min(400, pxPerHour * f));
   drawChart();
-  wrap.scrollLeft = mid * pxPerHour + LEFT - wrap.clientWidth / 2;
+  wrap.scrollLeft += edge() + LEFT + hours * pxPerHour - at;
 }
 document.getElementById("zin").addEventListener("click", () => zoom(1.5));
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
+// ⌘/Ctrl + wheel, and trackpad pinch (which Chrome and Firefox deliver as a wheel
+// event with ctrlKey set). A plain wheel still scrolls: taking it would trap the
+// page's own scrolling whenever the pointer crossed the chart. Deltas are batched
+// per frame so a fast flick redraws once.
+{
+  const wrap = document.getElementById("chartwrap");
+  let pending = 0, at = 0, queued = false;
+  wrap.addEventListener("wheel", ev => {
+    if (!ev.ctrlKey && !ev.metaKey) return;
+    ev.preventDefault();
+    pending += ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+    at = ev.clientX - wrap.getBoundingClientRect().left;
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const f = Math.exp(-Math.max(-300, Math.min(300, pending)) * 0.005);
+      pending = 0;
+      zoom(f, at);
+    });
+  }, {passive: false});
+  // Safari reports a pinch as gesture events with a running scale instead.
+  let lastScale = 1;
+  wrap.addEventListener("gesturestart", ev => { ev.preventDefault(); lastScale = 1; });
+  wrap.addEventListener("gesturechange", ev => {
+    ev.preventDefault();
+    zoom(ev.scale / lastScale, ev.clientX - wrap.getBoundingClientRect().left);
+    lastScale = ev.scale;
+  });
+}
 if (doc.seed && byId.has(doc.seed)) selected = doc.seed;
 relayout();
 redraw();
