@@ -214,6 +214,7 @@ def make_routes(
         if url.path.startswith("/body/"):
             return body(h, url.path[len("/body/") :])
         if url.path == "/find":
+            _ensure_built()
             q = parse_qs(url.query).get("q", [""])[0].lower()
             return send_json(h, 200, {"keys": builder.find(q) if q else []})
         if url.path == "/events":
@@ -296,7 +297,17 @@ def make_routes(
         h.end_headers()
         h.wfile.write(body)
 
+    def _ensure_built():
+        # The bodies a page holds back come from a build. Under --agents a session's
+        # Builder can be dropped and remade while its tab stays open, and the new one
+        # has built nothing until something asks; a cheap stat once it has.
+        try:
+            builder.current()
+        except Exception:
+            pass  # no good build: the lookup below finds nothing and says so
+
     def body(h, key):
+        _ensure_built()
         got = builder.body(key)
         if got is None:
             return deny(h, 404, "no such chip body\n")

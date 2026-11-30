@@ -29,7 +29,10 @@ def _transcript(path, words):
             "message": {
                 "role": "assistant",
                 "model": "m",
-                "content": [{"type": "text", "text": words}],
+                "content": [
+                    {"type": "thinking", "thinking": f"thinking about {words}"},
+                    {"type": "text", "text": words},
+                ],
             },
         },
     ]
@@ -189,3 +192,46 @@ def test_agents_refuses_a_session_or_a_written_deck():
         with pytest.raises(SystemExit) as e:
             main(argv)
         assert e.value.code == 2
+
+
+def test_a_tab_open_on_an_evicted_deck_still_gets_its_bodies_and_finds(hub, monkeypatch):
+    from claude_reel import render_html
+
+    h, port, *_ = hub
+    monkeypatch.setattr(render_html, "LAZY_MIN", 10)  # every chip body is held back
+    monkeypatch.setattr(multi, "MAX_WARM", 1)
+    first = f"/s/{IDS[0][:8]}/"
+    page = _req(port, first + "?t=tok")[1]
+    import re
+
+    keys = re.findall(r'data-body="([0-9a-f]{16})"', page)
+    assert keys
+    _req(port, f"/s/{IDS[2][:8]}/?t=tok")  # evicts the first deck's builder
+    assert h.warm() == [IDS[2][:8]]
+    # The first tab asks for a body and searches: a fresh builder must answer both.
+    status, body = _req(port, f"{first}body/{keys[0]}?t=tok")
+    assert status == 200 and body
+    status, out = _req(port, f"{first}find?t=tok&q=session")
+    assert status == 200 and json.loads(out)["keys"]
+
+
+def test_a_listing_that_fails_quietly_is_still_a_failure(hub, monkeypatch):
+    _, port, *_ = hub
+    assert "3 running sessions" in _req(port, "/?t=tok")[1]
+    monkeypatch.setattr(multi, "AGENTS_TTL", 0)
+    for out in (
+        subprocess.CompletedProcess([], 1, stdout="", stderr="unknown command agents"),
+        subprocess.CompletedProcess([], 0, stdout='{"agents": []}', stderr=""),
+    ):
+        monkeypatch.setattr(multi.subprocess, "run", lambda argv, out=out, **kw: out)
+        page = _req(port, "/?t=tok")[1]
+        assert "3 running sessions" in page and "failed" in page
+
+
+def test_a_session_path_without_its_slash_redirects_to_it(hub):
+    _, port, *_ = hub
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request("GET", f"/s/{IDS[0][:8]}?t=tok", headers={"Host": f"127.0.0.1:{port}"})
+    r = c.getresponse()
+    assert r.status == 308 and r.getheader("Location") == f"/s/{IDS[0][:8]}/?t=tok"
+    assert _req(port, f"/s/{IDS[0][:8]}")[0] == 403  # still gated first

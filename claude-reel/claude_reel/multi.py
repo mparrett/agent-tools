@@ -45,13 +45,18 @@ class Hub:
         with self._lock:
             if time.monotonic() - self._agents_at > AGENTS_TTL:
                 try:
-                    out = subprocess.run(
+                    r = subprocess.run(
                         ["claude", "agents", "--json"], capture_output=True, text=True, timeout=15
-                    ).stdout
-                    self._agents = json.loads(out or "[]")
-                    self.error = None
-                except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
-                    # Keep the last listing, and say why it may be stale.
+                    )
+                    if r.returncode != 0:
+                        raise ValueError(f"exit {r.returncode}: {r.stderr.strip()[:200]}")
+                    got = json.loads(r.stdout or "[]")
+                    if not isinstance(got, list) or not all(isinstance(a, dict) for a in got):
+                        raise ValueError("not a list of sessions")
+                    self._agents, self.error = got, None
+                except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+                    # Keep the last listing, and say why it may be stale (a bad JSON
+                    # body is a ValueError too).
                     self.error = f"`claude agents --json` failed: {e}"
                 self._agents_at = time.monotonic()
             return list(self._agents)
@@ -166,6 +171,13 @@ def make_index_handler(hub):
             if not secrets.compare_digest(parse_qs(url.query).get("t", [""])[0], hub.token):
                 return self._deny(403, "missing or wrong token\n")
             parts = url.path.split("/", 3)  # '', 's', id8, rest
+            if len(parts) == 3 and parts[1] == "s":
+                # Without the slash, the deck's relative URLs (events, send, img/…) would
+                # resolve against /s/ and miss the session.
+                self.send_response(308)
+                self.send_header("Location", f"/s/{parts[2]}/?{url.query}")
+                self.end_headers()
+                return
             if len(parts) >= 3 and parts[1] == "s":
                 routes = hub.routes_for(parts[2])
                 if routes is None:

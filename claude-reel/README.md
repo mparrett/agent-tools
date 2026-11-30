@@ -92,7 +92,7 @@ so add `--no-reply` when you only want to read.
 (background sessions do; interactive ones are read-only). Each row opens that session's
 live deck at `/s/<id8>/`, with a link back to the index. A deck is built the first time
 it is opened, so the index costs nothing per session, and only the few most recently
-opened stay in memory. One token covers the index and every deck. `--tailscale`,
+opened stay built (a tab still streaming an older one holds that build until it closes). One token covers the index and every deck. `--tailscale`,
 `--no-reply`, `--port` and the deck options (`--density`, `--context`, …) apply to
 every session.
 
