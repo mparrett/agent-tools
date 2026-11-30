@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# dependencies = ["rich", "blessed"]
+# dependencies = ["rich", "blessed", "zstandard; python_version < '3.14'"]
 # ///
 """
 Claude conversation log viewer and search tool.
@@ -297,8 +297,11 @@ def parse_args():
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
     parser.add_argument(
         "--base-dir",
-        default=str(Path.home() / ".claude" / "projects"),
-        help="Base directory containing projects (default: ~/.claude/projects)",
+        default=str(claude_projects_dir()),
+        help=(
+            "Base directory containing projects (default: $CLAUDE_PROJECTS_DIR, else "
+            "$CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects)"
+        ),
     )
 
     subparsers = parser.add_subparsers(dest="mode", metavar="<mode>", help="Available modes")
@@ -1057,6 +1060,287 @@ def get_project_last_activity(project_dir: Path) -> float:
     return latest
 
 
+# ---- Transcript stubs and compressed transcripts ----
+#
+# A local tool may replace a large or old transcript with a few-KB stub at the
+# same path (original mtime kept) and move the full content to a zstd archive.
+# The stub holds the original head, the latest metadata records, a
+# `system/informational` record carrying a top-level `transcriptArchive` object,
+# and an isMeta user note; a session resumed after archiving appends below that.
+#
+# The rule readers follow: anything that read a whole transcript before reads it
+# through to the archive now (archive content, then the stub's records after the
+# marker), so counts and search match what they were before archiving. Bounded
+# head/tail reads stay on the stub, whose head is the original head. A stub whose
+# archive can't be found reads as the stub alone, with one warning.
+#
+# Codex already compresses old rollouts to `.jsonl.zst`; `open_transcript` reads
+# those too.
+
+# The marker sits within the first few records of a stub; a resumed stub grows
+# past this window, but only at the end, so a fixed head read finds it.
+_STUB_SCAN_BYTES = 64 * 1024
+_STUB_SCAN_LINES = 400
+_STUB_KEY = "transcriptArchive"
+
+
+def claude_projects_dir() -> Path:
+    """The Claude Code transcript store: $CLAUDE_PROJECTS_DIR, else
+    $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects. The archiver resolves
+    the same names in the same order."""
+    override = os.environ.get("CLAUDE_PROJECTS_DIR")
+    if override:
+        return Path(override).expanduser()
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(config).expanduser() if config else Path.home() / ".claude") / "projects"
+
+
+def transcript_archive_dir() -> Path:
+    """Where archived transcripts live: $CLAUDE_TRANSCRIPT_ARCHIVE_DIR, else
+    $CLAUDE_CONFIG_DIR/transcript-archive, else ~/.claude/transcript-archive."""
+    override = os.environ.get("CLAUDE_TRANSCRIPT_ARCHIVE_DIR")
+    if override:
+        return Path(override).expanduser()
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    base = Path(config).expanduser() if config else Path.home() / ".claude"
+    return base / "transcript-archive"
+
+
+def _stub_marker_from_head(head: bytes) -> Optional[Dict]:
+    # The substring test is only a prefilter: a transcript can mention the key in
+    # prose (this very codebase does), so a hit must parse as a record carrying
+    # it at top level.
+    if _STUB_KEY.encode() not in head:
+        return None
+    for i, raw in enumerate(head.split(b"\n")):
+        if i >= _STUB_SCAN_LINES:
+            break
+        if _STUB_KEY.encode() not in raw:
+            continue
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            continue  # includes the line cut off at the end of the window
+        if isinstance(obj, dict) and isinstance(obj.get(_STUB_KEY), dict):
+            return obj[_STUB_KEY]
+    return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_stub_info(path_str: str, _mtime: float, _size: int) -> Optional[Dict]:
+    try:
+        with open(path_str, "rb") as fh:
+            return _stub_marker_from_head(fh.read(_STUB_SCAN_BYTES))
+    except OSError:
+        return None
+
+
+def transcript_archive_info(path) -> Optional[Dict]:
+    """The stub's `transcriptArchive` object, or None for an ordinary transcript.
+
+    Tests the key, not the file size: a resumed stub keeps growing."""
+    p = str(path)
+    if p.endswith(".zst"):
+        return None
+    try:
+        st = os.stat(p)
+    except OSError:
+        return None
+    return _cached_stub_info(p, st.st_mtime, st.st_size)
+
+
+def is_transcript_stub(path) -> bool:
+    return transcript_archive_info(path) is not None
+
+
+def _sha256_of_zst(path: Path) -> Optional[str]:
+    h = hashlib.sha256()
+    try:
+        with _zstd_open_binary(path) as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return h.hexdigest()
+
+
+def resolve_transcript_archive(path, info: Optional[Dict] = None) -> Optional[Path]:
+    """The archive file holding a stub's full content, or None if it can't be found.
+
+    `transcriptArchive.path` (absolute) comes first. If it's gone — the archive
+    dir moved, or only an off-machine copy remains — look where the archive
+    mirrors the transcript: `<archive dir>/<path relative to the projects dir>.zst`.
+    An archive, restore and re-archive leaves `<stem>.<epoch>.jsonl.zst` beside the
+    first, so with several candidates the one whose content matches the recorded
+    sha256 wins; restore also leaves `<stem>.stub-<ts>.jsonl` copies, which aren't
+    archives.
+    """
+    path = Path(path)
+    info = info if info is not None else transcript_archive_info(path)
+    if not info:
+        return None
+    recorded = info.get("path")
+    if isinstance(recorded, str) and recorded and Path(recorded).expanduser().is_file():
+        return Path(recorded).expanduser()
+    try:
+        rel = path.resolve().relative_to(claude_projects_dir().resolve())
+    except (ValueError, OSError):
+        rel = Path(path.parent.name) / path.name  # <project key>/<sid>.jsonl
+    folder = transcript_archive_dir() / rel.parent
+    stem = rel.name[: -len(".jsonl")] if rel.name.endswith(".jsonl") else rel.stem
+    exact = folder / f"{rel.name}.zst"
+    candidates = [exact] if exact.is_file() else []
+    try:
+        candidates += sorted(
+            (p for p in folder.glob(f"{stem}.*.jsonl.zst") if p != exact),
+            key=lambda p: -_safe_mtime(p),
+        )
+    except OSError:
+        pass
+    if len(candidates) <= 1:
+        return candidates[0] if candidates else None
+    want = info.get("sha256")
+    if want:
+        for cand in candidates:
+            if _sha256_of_zst(cand) == want:
+                return cand
+    return candidates[0]
+
+
+def _zstd_open_binary(path):
+    """A binary read stream over a zstd file: the 3.14+ stdlib module, else the
+    `zstandard` package. RuntimeError when neither is importable."""
+    try:
+        from compression import zstd  # type: ignore[import-not-found]
+
+        return zstd.open(path, "rb")
+    except ImportError:
+        pass
+    try:
+        import zstandard  # type: ignore[import-not-found]
+    except ImportError as e:
+        raise RuntimeError(
+            "reading .zst transcripts needs Python 3.14+ or the `zstandard` package"
+        ) from e
+    fh = open(path, "rb")
+    return zstandard.ZstdDecompressor().stream_reader(fh, closefd=True)
+
+
+def _zstd_open_text(path, errors: str = "strict"):
+    import io
+
+    return io.TextIOWrapper(_zstd_open_binary(path), encoding="utf-8", errors=errors)
+
+
+def _line_is_marker(line: str) -> bool:
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(obj, dict) and isinstance(obj.get(_STUB_KEY), dict)
+
+
+def _line_is_archive_note(line: str) -> bool:
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(obj, dict) and obj.get("type") == "user" and obj.get("isMeta") is True
+
+
+_warned_missing_archives: Set[str] = set()
+
+
+def _warn_missing_archive(path: str, reason: str) -> None:
+    if path in _warned_missing_archives:
+        return
+    _warned_missing_archives.add(path)
+    print(
+        f"claude-ls: {Path(path).name} is an archived-transcript stub and {reason}; "
+        "reading the stub only",
+        file=sys.stderr,
+    )
+
+
+class _TranscriptLines:
+    """Context manager + line iterator returned by `open_transcript`."""
+
+    def __init__(self, path: str, errors: str, through_archive: bool):
+        self._path = path
+        self._errors = errors
+        self._through = through_archive
+        self._handles: List[Any] = []
+        # Opened here, not on first iteration, so a missing or unreadable file
+        # raises OSError at the call site the way `open()` does.
+        if path.endswith(".zst"):
+            self._primary = self._open(_zstd_open_text, path, errors=errors)
+        else:
+            self._primary = self._open(open, path, "r", encoding="utf-8", errors=errors)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    def close(self) -> None:
+        for h in self._handles:
+            try:
+                h.close()
+            except Exception:
+                pass
+        self._handles.clear()
+
+    def _open(self, opener, *a, **kw):
+        fh = opener(*a, **kw)
+        self._handles.append(fh)
+        return fh
+
+    def __iter__(self) -> Iterator[str]:
+        path = self._path
+        stub = self._primary
+        if path.endswith(".zst"):
+            yield from stub
+            return
+        info = transcript_archive_info(path) if self._through else None
+        archive = resolve_transcript_archive(path, info) if info else None
+        if info and archive is None:
+            _warn_missing_archive(path, "its archive was not found")
+        if archive is not None:
+            try:
+                arch = self._open(_zstd_open_text, archive, errors=self._errors)
+            except (OSError, RuntimeError) as e:
+                _warn_missing_archive(path, f"its archive could not be read ({e})")
+                arch = None
+            if arch is not None:
+                yield from arch
+                # The archive already holds everything up to the marker. The
+                # marker and the isMeta note after it exist only in the stub and
+                # are stamped with the archive time, so they're dropped: what
+                # comes out is the original plus whatever was appended since,
+                # and dates, durations and counts match the pre-archive file.
+                for line in stub:
+                    if _STUB_KEY in line and _line_is_marker(line):
+                        break
+                for line in stub:
+                    if not _line_is_archive_note(line):
+                        yield line
+                    break
+                yield from stub
+                return
+        yield from stub
+
+
+def open_transcript(path, errors: str = "strict", through_archive: bool = True) -> _TranscriptLines:
+    """Open a transcript for a whole-file line walk: `.jsonl`, `.jsonl.zst`, or a
+    stub read through to its archive (see the section comment above).
+
+    Use it as `with open_transcript(p) as f: for line in f`. Bounded head/tail
+    reads that seek should keep using `open` on the stub."""
+    return _TranscriptLines(str(path), errors, through_archive)
+
+
 def list_projects(base_dir: str) -> List[Path]:
     """Return list of project directories inside the base dir, sorted by last activity desc."""
     root = Path(base_dir).expanduser()
@@ -1117,7 +1401,7 @@ def _codex_session_meta(path: Path) -> Optional[Dict]:
     doesn't list rather than being special-cased.
     """
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open_transcript(path) as f:
             for i, line in enumerate(f):
                 if i >= _CODEX_HEAD_LINES:
                     break
@@ -1269,7 +1553,10 @@ def _scan_message_times(
                     obj = json.loads(raw)
                 except ValueError:  # JSONDecodeError, plus UnicodeDecodeError on junk
                     continue
-                if isinstance(obj, dict) and _is_message_record(obj):
+                # isMeta records are harness notes, not turns. One matters here: a
+                # transcript stub's archive note is stamped with the archive time,
+                # and counting it would date every archived session to that day.
+                if isinstance(obj, dict) and _is_message_record(obj) and not obj.get("isMeta"):
                     ts = _parse_ts(obj.get("timestamp", ""))
                     if ts:
                         found = ts.timestamp()
@@ -1290,12 +1577,34 @@ def _scan_last_message_time(path_str: str, offset: int) -> Optional[float]:
 @functools.lru_cache(maxsize=4096)
 def _cached_last_message_time(path_str: str, _mtime: float, size: int) -> Optional[float]:
     # Keyed on mtime and size as well as path: a live transcript grows under us.
+    info = transcript_archive_info(path_str)
+    if info is not None:
+        return _stub_last_message_time(path_str, info, size)
     if size <= _TAIL_SCAN_BYTES:
         return _scan_last_message_time(path_str, 0)
     latest = _scan_last_message_time(path_str, size - _TAIL_SCAN_BYTES)
     # A tail of nothing but sidecar lines is unlikely but possible; pay for the
     # whole read rather than fall back to the mtime this key exists to distrust.
     return latest if latest is not None else _scan_last_message_time(path_str, 0)
+
+
+def _stub_last_message_time(path_str: str, info: Dict, size: int) -> Optional[float]:
+    """A stub holds the original's first prompt and nothing after it, so a tail
+    scan would date the session to its first turn. A turn appended after a
+    resume wins; otherwise the archiver's `lastMessageAt`, else `origMtime` (the
+    original file's mtime, which can run a little past its last turn)."""
+    # On an unresumed stub this finds only the head's first prompt, which the
+    # recorded end always beats.
+    resumed = _scan_last_message_time(path_str, max(0, size - _TAIL_SCAN_BYTES))
+    recorded = _parse_ts(info.get("lastMessageAt") or "")
+    orig = info.get("origMtime")
+    if recorded:
+        end: Optional[float] = recorded.timestamp()
+    elif isinstance(orig, (int, float)):
+        end = float(orig)
+    else:
+        end = None
+    return max(t for t in (resumed, end) if t is not None) if (resumed or end) else None
 
 
 @functools.lru_cache(maxsize=4096)
@@ -1738,7 +2047,7 @@ def _codex_edited_paths_head(session: Path, want: int, max_lines: int) -> List[s
     base_cwd = (_codex_session_meta(session) or {}).get("cwd") or ""
     out: List[str] = []
     try:
-        with open(session, "r", encoding="utf-8", errors="replace") as f:
+        with open_transcript(session, errors="replace") as f:
             for i, line in enumerate(f):
                 if i >= max_lines or len(out) >= want:
                     break
@@ -1798,7 +2107,7 @@ def _edited_paths_head(
 
     out: List[str] = []
     try:
-        with open(session, "r", encoding="utf-8", errors="replace") as f:
+        with open_transcript(session, errors="replace") as f:
             for i, line in enumerate(f):
                 if i >= max_lines or len(out) >= want:
                     break
@@ -2071,7 +2380,7 @@ def read_session_header(session_file, max_lines: int = 40) -> Dict[str, Optional
 
     cwd = branch = None
     try:
-        with open(session_file, "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(session_file, errors="replace") as fh:
             for i, line in enumerate(fh):
                 if i >= max_lines:
                     break
@@ -2127,7 +2436,7 @@ def _head_facts(path_str: str) -> _HeadFacts:
     sid = origin = None
     started = None
     try:
-        with open(path_str, "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(path_str, errors="replace") as fh:
             for i, line in enumerate(fh):
                 if i >= _HEAD_FACTS_LINES:
                     break
@@ -2532,7 +2841,7 @@ def load_messages(file_path: str, role_filter: str = "all") -> List[Conversation
     messages = []
     skipped_lines = 0
 
-    with open(file_path, "r", encoding="utf-8") as f:
+    with open_transcript(file_path) as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -2693,7 +3002,7 @@ def _codex_session_preview(session_path: Path) -> Tuple[str, str, int]:
     first_user = ""
     turn_count = 0
     try:
-        with open(session_path, "r", encoding="utf-8") as f:
+        with open_transcript(session_path) as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -2847,7 +3156,7 @@ def get_session_preview(session_path: Path, topic_only: bool = False) -> Tuple[s
     command_hint = ""
     turn_count = 0
     try:
-        with open(session_path, "r", encoding="utf-8") as f:
+        with open_transcript(session_path) as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -3060,6 +3369,15 @@ def search_session_content(
     targets = [str(p) for p in projects]
     if codex_root is not None:
         targets.append(str(codex_root))
+    # An archived session's stub holds only its head, so its archive is searched
+    # too (`-z` decompresses it) and a hit there counts for the stub. The archive
+    # mirrors the store's layout, so a project's archive folder has its name.
+    archive_root = transcript_archive_dir()
+    archive_targets = [
+        str(archive_root / p.name) for p in projects if (archive_root / p.name).is_dir()
+    ]
+    zip_flag = ["--search-zip"] if archive_targets else []
+    targets += archive_targets
     # -F: the query is literal text, as get_session_matches and the highlighter
     # treat it. Without it rg read it as a regex, so `[5 0 0` died as an
     # unclosed character class and `a.c` pre-matched sessions the literal pass
@@ -3070,7 +3388,7 @@ def search_session_content(
     # ensure_ascii=False: the transcripts store non-ASCII text raw.
     forms = dict.fromkeys([query, json.dumps(query, ensure_ascii=False)[1:-1]])
     patterns = [arg for form in forms for arg in ("-e", form)]
-    cmd = ["rg", "-l", "-F", *ignore_flags, *case_flag, *patterns, "--"] + targets
+    cmd = ["rg", "-l", "-F", *ignore_flags, *zip_flag, *case_flag, *patterns, "--"] + targets
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
@@ -3100,10 +3418,19 @@ def search_session_content(
 
     codex_root_str = str(codex_root) + os.sep if codex_root is not None else None
 
+    archive_root_str = str(archive_root) + os.sep
+    base_root = Path(base_dir).expanduser()
+
     matches = []
+    seen: Set[str] = set()
     for file_path in matching_files:
-        if not file_path.endswith(".jsonl"):
+        if archive_targets and file_path.startswith(archive_root_str):
+            file_path = _stub_path_for_archive(Path(file_path), archive_root, base_root)
+            if file_path is None:
+                continue
+        if not file_path.endswith(".jsonl") or file_path in seen:
             continue
+        seen.add(file_path)
         session = Path(file_path)
         if codex_root_str is not None and file_path.startswith(codex_root_str):
             # A rollout's parent is a date directory, not a project — the header
@@ -3131,6 +3458,28 @@ def search_session_content(
 
     matches.sort(key=lambda x: -x[0])
     return [(proj, sess, mtime) for mtime, proj, sess in matches]
+
+
+_ARCHIVE_EPOCH_RE = re.compile(r"\.\d+$")
+
+
+def _stub_path_for_archive(archive: Path, archive_root: Path, base_root: Path) -> Optional[str]:
+    """The transcript an archive file stands for, if it is still in the store.
+
+    `<key>/<sid>.jsonl.zst` and a re-archive's `<key>/<sid>.<epoch>.jsonl.zst`
+    both map to `<key>/<sid>.jsonl`; restore's `.stub-<ts>.jsonl` copies are not
+    archives. A transcript that was restored is back in full, so a hit maps to it
+    just the same."""
+    name = archive.name
+    if not name.endswith(".jsonl.zst") or ".stub-" in name:
+        return None
+    stem = _ARCHIVE_EPOCH_RE.sub("", name[: -len(".jsonl.zst")])
+    try:
+        rel = archive.parent.relative_to(archive_root)
+    except ValueError:
+        return None
+    target = base_root / rel / f"{stem}.jsonl"
+    return str(target) if target.is_file() else None
 
 
 # Prose extraction: only walk into known human-readable fields. Skips
@@ -3224,7 +3573,7 @@ def iter_session_prose_timed(file_path: Path) -> Iterator[Tuple[str, str, Option
         yield from _codex_iter_prose_timed(load_raw_entries(str(file_path)))
         return
     try:
-        f = open(file_path, "r", encoding="utf-8", errors="ignore")
+        f = open_transcript(file_path, errors="ignore")
     except OSError:
         return
     with f:
@@ -4507,7 +4856,7 @@ def strip_ansi(text: str) -> str:
 def load_raw_entries(file_path: str) -> List[Dict]:
     """Parse all JSONL lines as raw dicts. Unlike load_messages(), keeps everything."""
     entries = []
-    with open(file_path, "r", encoding="utf-8") as f:
+    with open_transcript(file_path) as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -4927,7 +5276,7 @@ def _entries_are_codex(entries: List[Dict]) -> bool:
 def _file_is_codex(file_path) -> bool:
     """Sniff a session file's format from its first parseable record."""
     try:
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        with open_transcript(file_path, errors="ignore") as f:
             for raw in f:
                 raw = raw.strip()
                 if not raw:
@@ -5423,7 +5772,7 @@ def _render_body(entries: List[Dict], options: ExportOptions) -> List[str]:
 def _read_slug(path: Path) -> Optional[str]:
     """Read slug from first few entries of a JSONL session file."""
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open_transcript(path) as f:
             for i, line in enumerate(f):
                 if i >= 60:
                     break
@@ -5790,7 +6139,7 @@ def _lineage_facts(sid: str, path: Path, with_subagents: bool) -> LineageNode:
     compaction records (a transcript can run to 100 MB)."""
     node = LineageNode(sid, path)
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        with open_transcript(path, errors="replace") as fh:
             for line in fh:
                 m = _LINE_TS_RE.search(line)
                 if m:

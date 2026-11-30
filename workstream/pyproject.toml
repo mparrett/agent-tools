@@ -3,7 +3,8 @@ name = "workstream"
 version = "0.1.0"
 description = "Durable workstreams across Claude, subagent and Codex sessions: match, attach, show, frontier, retire."
 requires-python = ">=3.11"
-dependencies = ["rich", "blessed"]
+# zstandard: claude-ls reads archived transcripts, and below 3.14 there's no stdlib zstd.
+dependencies = ["rich", "blessed", "zstandard; python_version < '3.14'"]
 
 [project.scripts]
 workstream = "workstream.cli:main"

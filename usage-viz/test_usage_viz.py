@@ -79,6 +79,33 @@ def test_project_labels_without_projects_dir(tmp_path, monkeypatch):
     assert prefix == uv.sanitize(tmp_path / "projects-new") + "-"
 
 
+def _wake_line(tool_id, ts):
+    import json
+
+    msg = {
+        "id": f"m-{tool_id}",
+        "content": [{"type": "tool_use", "id": tool_id, "name": "ScheduleWakeup"}],
+    }
+    return json.dumps({"type": "assistant", "timestamp": ts, "message": msg}) + "\n"
+
+
+def test_scan_claude_counts_archived_wakeups_once(tmp_path, monkeypatch):
+    zstd = pytest.importorskip("compression.zstd")
+    projects, archive = tmp_path / "projects", tmp_path / "archive"
+    (projects / "-home-demo").mkdir(parents=True)
+    (archive / "-home-demo").mkdir(parents=True)
+    head = _wake_line("t1", "2026-01-01T12:00:00Z")
+    original = head + _wake_line("t2", "2026-01-01T13:00:00Z")
+    # The stub keeps the head; the archive holds the whole original.
+    (projects / "-home-demo" / "s.jsonl").write_text(head + '{"transcriptArchive": {}}\n')
+    (archive / "-home-demo" / "s.jsonl.zst").write_bytes(zstd.compress(original.encode()))
+    (archive / "-home-demo" / "s.stub-1.jsonl").write_text(_wake_line("t3", "2026-01-01T14:00:00Z"))
+    monkeypatch.setattr(uv, "CLAUDE_PROJECTS", projects)
+    monkeypatch.setattr(uv, "CLAUDE_ARCHIVE", archive)
+    wake, *_ = uv.scan_claude(requests=False)
+    assert sum(wake.values()) == 2
+
+
 def _git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 

@@ -38,9 +38,13 @@ POLL_SECONDS = 5
 CMD_TIMEOUT_SECONDS = 120
 # Transcripts are filed under the directory a session started in, which need not
 # be its cwd now, so the lookup globs every project. Override for tests.
+# CLAUDE_PROJECTS_DIR and CLAUDE_CONFIG_DIR are the names other transcript readers
+# share; CLAUDE_DOWN_PROJECTS_DIR stays as this tool's own override.
 PROJECTS_DIR = Path(
-    os.environ.get("CLAUDE_DOWN_PROJECTS_DIR") or Path.home() / ".claude" / "projects"
-)
+    os.environ.get("CLAUDE_DOWN_PROJECTS_DIR")
+    or os.environ.get("CLAUDE_PROJECTS_DIR")
+    or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+).expanduser()
 # Enough tail to hold several entries; a single tool result can run long.
 TAIL_BYTES = 256 * 1024
 # The plan's numbering is by quiet time, which reshuffles as sessions work, so a
@@ -111,7 +115,12 @@ def entry_time(line):
     may be undecodable as well as unparseable; both just mean "not an entry".
     """
     try:
-        ts = json.loads(line).get("timestamp")
+        obj = json.loads(line)
+        ts = obj.get("timestamp")
+        # A transcript archiver's stub marker and isMeta note are stamped when
+        # the archive was made, which is not the session doing anything.
+        if "transcriptArchive" in obj or obj.get("isMeta") is True:
+            return None
     except (ValueError, AttributeError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
         return None
     if not isinstance(ts, str):

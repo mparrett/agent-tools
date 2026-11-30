@@ -219,6 +219,7 @@ test:
     uv run --with pytest --with playwright mdserve/test_mdserve_browser.py
     uv run claude-ls/test_claude_ls.py
     uv run claude-ls/test_session_mates.py
+    uv run claude-ls/test_transcript_archive.py
     uv run claude-ps/test_claude_ps.py
     uv run claude-down/test_claude_down.py
     uv run claude-closed/test_claude_closed.py

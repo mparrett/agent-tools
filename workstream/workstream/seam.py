@@ -85,9 +85,11 @@ sessions_registry_dir = _cl._sessions_registry_dir
 
 
 def projects_dir() -> Path:
-    """The Claude Code session store. WORKSTREAM_PROJECTS_DIR overrides it (tests)."""
+    """The Claude Code session store. WORKSTREAM_PROJECTS_DIR overrides it (tests);
+    otherwise claude-ls's answer: $CLAUDE_PROJECTS_DIR, else
+    $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects."""
     override = os.environ.get("WORKSTREAM_PROJECTS_DIR")
-    return Path(override) if override else Path.home() / ".claude" / "projects"
+    return Path(override) if override else _cl.claude_projects_dir()
 
 
 def hooklog_dir() -> Path:
