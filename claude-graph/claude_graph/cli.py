@@ -135,7 +135,7 @@ def _cmd_timeline(cutoff, project, limit, show_subagents, console, compact=False
     return 0
 
 
-def _cmd_frontier(cutoff, project, limit, console, by="recent", sink=None):
+def _cmd_frontier(cutoff, project, limit, console, by="project", sink=None):
     # Same load as the timeline: the frontier is the window's latest work per chain.
     recs, total = _load_window(cutoff, project, limit, activity_cutoff=cutoff)
     graph = build_session_graph(recs)

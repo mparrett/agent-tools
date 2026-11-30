@@ -666,10 +666,11 @@ def render_seed(graph, seed_id, console, *, show_subagents=False, limit=None, co
     _footer(console, graph, len(my_groups))
 
 
-def render_frontier(graph, entries, console, *, by="recent", now=None):
-    """Frontier view: where each pane chain stands — its latest session — newest
-    first (`by="recent"`), or grouped by project with the most recently touched
-    project first (`by="project"`). `entries` is `timeline.frontier`'s list."""
+def render_frontier(graph, entries, console, *, by="project", now=None):
+    """Frontier view: where each pane chain stands — its latest session — grouped by
+    project with the most recently touched project first (`by="project"`, the
+    default), or one list, newest first (`by="recent"`). `entries` is
+    `timeline.frontier`'s list."""
     from datetime import datetime, timezone
 
     from .timeline import group_by_project
