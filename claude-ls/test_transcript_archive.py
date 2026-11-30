@@ -271,5 +271,24 @@ def test_search_skips_archives_whose_transcript_is_gone(store):
     assert cl.search_session_content(str(projects), "kumquats") == []
 
 
+_PIPE = "rg: /a/k/s.jsonl.zst: \n----\nzstd: error 70 : Write error : cannot write block : Broken pipe\n----\n"
+
+
+def test_broken_pipe_from_an_early_exit_is_not_an_error(capsys):
+    assert cl._settle_archive_errors(_PIPE * 2, 2, have_matches=True) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_archive_only_errors_warn_instead_of_failing(capsys):
+    err = "rg: /a/k/s.jsonl.zst: zstd: No such file or directory (os error 2)\n"
+    assert cl._settle_archive_errors(err, 2, have_matches=False) == 1
+    assert "could not be searched" in capsys.readouterr().err
+
+
+def test_errors_outside_archives_still_fail():
+    err = _PIPE + "rg: /p/k/s.jsonl: Permission denied (os error 13)\n"
+    assert cl._settle_archive_errors(err, 2, have_matches=True) == 2
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, *sys.argv[1:]]))

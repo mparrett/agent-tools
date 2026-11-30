@@ -3401,12 +3401,15 @@ def search_session_content(
         print(f"error: could not run ripgrep: {e}", file=sys.stderr)
         sys.exit(2)
     matching_files = result.stdout.strip().split("\n") if result.stdout.strip() else []
+    returncode = result.returncode
+    if returncode >= 2 and archive_targets:
+        returncode = _settle_archive_errors(result.stderr, returncode, bool(matching_files))
     # Exit 0 = matches, 1 = no matches (normal). >=2 is a real error (bad pattern,
     # IO failure). With no usable output that's a *failed* search, not an empty
     # one — exit nonzero so it can't masquerade as "No sessions found" (and so
     # callers/scripts can tell the two apart). With partial output (e.g. one
     # unreadable file mid-scan), keep the results but warn.
-    if result.returncode >= 2:
+    if returncode >= 2:
         detail = result.stderr.strip() or f"ripgrep exited with status {result.returncode}"
         if not matching_files:
             print(f"error: content search failed:\n{detail}", file=sys.stderr)
@@ -3461,6 +3464,30 @@ def search_session_content(
 
 
 _ARCHIVE_EPOCH_RE = re.compile(r"\.\d+$")
+# One ripgrep error: `rg: <path>: <message>`, the message possibly a dashed block
+# of the decompressor's own stderr.
+_RG_ERROR_RE = re.compile(r"^rg: (.+?): (.*?)(?=^rg: |\Z)", re.S | re.M)
+
+
+def _settle_archive_errors(stderr: str, returncode: int, have_matches: bool) -> int:
+    """ripgrep's exit status once errors from searching archives are accounted for.
+
+    With `-l`, rg stops reading a file at its first match, and the decompressor
+    feeding it then reports a broken pipe; that is a hit, not an error. Any
+    other failure confined to `.zst` archives (no zstd binary, a corrupt file)
+    costs only archived content, so it's a warning rather than a failed search.
+    An error on anything else keeps the status as it was."""
+    errors = _RG_ERROR_RE.findall(stderr)
+    if not errors or any(not path.endswith(".zst") for path, _ in errors):
+        return returncode
+    real = [path for path, msg in errors if "Broken pipe" not in msg]
+    if real:
+        print(
+            f"warning: {len(real)} archived transcript(s) could not be searched "
+            f"(is zstd installed?), e.g. {real[0]}",
+            file=sys.stderr,
+        )
+    return 0 if have_matches else 1
 
 
 def _stub_path_for_archive(archive: Path, archive_root: Path, base_root: Path) -> Optional[str]:
