@@ -319,6 +319,7 @@ if (!isNaN(ws) && ws > t0 && ws < t1) t0 = ws;
 // session whose work all predates the window takes no lane.
 for (const s of sessions) s.vis = s.segs.filter(([, b]) => b >= t0).map(([a, b]) => [Math.max(a, t0), b]);
 const shown = sessions.filter(s => s.vis.length);
+const shownIds = new Set(shown.map(s => s.id));
 let lanes = 1;
 for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 let pxPerHour = Math.max(6, Math.min(80, (window.innerWidth - LEFT - RIGHT) / Math.max(1, (t1 - t0) / 36e5)));
@@ -603,7 +604,8 @@ function drawFrontier() {
 
   const list = el("div", {class: "flist"});
   const entries = (doc.frontier || [])
-    .filter(e => byId.has(e.session))
+    // Only sessions drawn in the chart, so every row has bars to light on hover.
+    .filter(e => shownIds.has(e.session))
     .map(e => ({...e, s: byId.get(e.session), end: t(e.last)}));
   if (frontierMode === "recent") {
     for (const e of entries) list.append(frontierRow(e.s, e.end, focus, {chainLen: e.sessions}));
@@ -627,6 +629,11 @@ function drawFrontier() {
   }
   if (!entries.length) list.append(el("div", {class: "meta fempty"}, "no active threads"));
   frontier.append(list);
+  // Chains outnumber lanes (that is why this list exists), so a column sized by the
+  // lanes can show a row or two. Grow it to fit the rows, up to a cap; past that the
+  // list scrolls.
+  const fit = Math.min(24 + list.scrollHeight, 560);
+  frontier.style.height = Math.max(laneY(lanes) + 8, fit) + "px";
 }
 
 const tipEl = document.getElementById("tip");
