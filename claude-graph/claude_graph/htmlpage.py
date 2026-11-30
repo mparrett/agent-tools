@@ -178,6 +178,9 @@ svg text { fill: var(--muted); font-size: 11px; }
 .gap rect { fill: url(#gaphatch); stroke: var(--rule); }
 .gap text { font-size: 10px; text-anchor: middle; }
 .gaphatch line { stroke: var(--rule); stroke-width: 2; }
+/* wakes: mark. Stripes over a bar's automated stretch, in the page background. */
+.autohatch line { stroke: var(--bg); stroke-width: 2.5; }
+.auto { pointer-events: none; }
 .nowline { stroke: var(--sel); stroke-width: 1; stroke-dasharray: 2 3; }
 .seg { cursor: pointer; }
 .lineage { stroke: var(--muted); stroke-dasharray: 3 3; fill: none; }
@@ -247,6 +250,10 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <span class="seg-toggle" id="rows">
     <button data-rows="24" title="24px rows">comfortable</button><button data-rows="18" title="18px rows: about a third more lanes on screen">compact</button>
   </span>
+  <span class="meta">wakes:</span>
+  <span class="seg-toggle" id="wakes">
+    <button data-wakes="plain" title="draw every stretch of activity alike">plain</button><button data-wakes="mark" title="stripe activity in turns nobody typed: /loop and cron wakeups, background tasks finishing, other sessions' messages, resumes">mark</button>
+  </span>
   <span class="meta">idle:</span>
   <span class="seg-toggle" id="idle">
     <button data-idle="show" title="draw idle hours at full width">show</button><button data-idle="collapse" title="squeeze each stretch of 3h or more with no activity into a narrow band">collapse</button>
@@ -290,11 +297,12 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
     <li>Id pills (<code>c8…</code>): click to expand and copy the full session id.</li>
     <li><b>idle: collapse</b> squeezes every stretch of 3 hours or more in which no shown session was active into a narrow hatched band labelled with its length; hover the band for its dates. <b>idle: show</b> draws time at full width.</li>
     <li><b>ends: now</b> runs the axis to the moment you opened the page, so days without activity since the last session still show; <b>last activity</b> stops at the newest work. The page holds activity only up to when it was generated.</li>
+    <li><b>wakes: mark</b> stripes activity in turns nobody typed: <code>/loop</code> and cron wakeups, background tasks finishing, messages from other sessions, and resumes nobody typed into. Under <b>idle: collapse</b>, a stretch only automation filled then folds like any idle one. Each session's detail lists its wakes and the context tokens they read.</li>
     <li><b>rows: compact</b> draws 18px lanes instead of 24px, so more of a busy window fits on screen.</li>
     <li>Zoom: <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align, links, rows, idle and ends settings are remembered in this browser.</p>
+  <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle and ends settings are remembered in this browser.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -412,6 +420,24 @@ if (!isNaN(ws) && ws > t0 && ws < t1) t0 = ws;
 // and the jump-to-selection scroll never anchor on a segment left of the axis, and a
 // session whose work all predates the window takes no lane.
 for (const s of sessions) s.vis = s.segs.filter(([, b]) => b >= t0).map(([a, b]) => [Math.max(a, t0), b]);
+// Automated activity (see wakes.py), clipped the same way, and what's left of each
+// session's activity once it is taken out: the part a person drove.
+for (const s of sessions) {
+  s.auto = (s.auto_segments || []).map(([a, b]) => [t(a), t(b)]).filter(([a, b]) => !isNaN(a) && b >= t0).map(([a, b]) => [Math.max(a, t0), b]);
+  s.human = [];
+  for (const [a, b] of s.vis) {
+    let from = a;
+    for (const [c, d] of s.auto) {
+      if (d < from || c > b) continue;
+      if (c > from) s.human.push([from, c]);
+      from = Math.max(from, d);
+    }
+    if (from < b) s.human.push([from, b]);
+  }
+}
+const WAKES_KEY = "claude-graph-wakes";
+let wakesMode = "plain";
+try { if (localStorage.getItem(WAKES_KEY) === "mark") wakesMode = "mark"; } catch (e) { /* storage blocked */ }
 const shown = sessions.filter(s => s.vis.length);
 const shownIds = new Set(shown.map(s => s.id));
 let lanes = 1;
@@ -436,7 +462,8 @@ function setAxis() {
   gaps = []; gapCut = [];
   if (idleMode === "collapse" && anyDated) {
     const all = [];
-    for (const s of shown) for (const v of s.vis) all.push(v);
+    // Marked, a stretch only automation filled counts as idle: a weekend of polls folds.
+    for (const s of shown) for (const v of (wakesMode === "mark" ? s.human : s.vis)) all.push(v);
     all.sort((p, q) => p[0] - q[0]);
     let end = t0;
     for (const [a, b] of all) { if (a - end >= IDLE_MIN) gaps.push([end, a]); if (b > end) end = b; }
@@ -585,11 +612,13 @@ function drawChart() {
     g.append(el("svg:line", {x1: xx, x2: xx, y1: 14, y2: height, class: "grid", "stroke-width": isDay ? 1 : .5}));
     labels.push([xx + 3, isDay ? fmtDay(ms) : String(new Date(ms).getHours()).padStart(2, "0") + ":00"]);
   }
-  if (gaps.length) {
+  {
     const defs = el("svg:defs");
     const pat = el("svg:pattern", {id: "gaphatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)", class: "gaphatch"});
     pat.append(el("svg:line", {x1: 0, y1: 0, x2: 0, y2: 6}));
-    defs.append(pat);
+    const apat = el("svg:pattern", {id: "autohatch", width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-45)", class: "autohatch"});
+    apat.append(el("svg:line", {x1: 0, y1: 0, x2: 0, y2: 5}));
+    defs.append(pat, apat);
     svg.append(defs);
   }
   // Band labels round to whole hours to fit GAP_PX; the tooltip has the exact span.
@@ -689,6 +718,12 @@ function drawChart() {
       r.addEventListener("mouseleave", () => tip(null));
       r.addEventListener("click", () => select(s.id));
       grp.append(r);
+    }
+    if (wakesMode === "mark") {
+      for (const [a, b] of s.auto) {
+        if (b < first) continue;
+        grp.append(el("svg:rect", {x: x(a), y: y - BAR_H / 2, width: Math.max(2, x(b) - x(a)), height: BAR_H, rx: 3, fill: "url(#autohatch)", class: "auto"}));
+      }
     }
     if (marked.has(s.id) && !chartOpen.has(s.id)) {
       const cx = x(last) + 9;
@@ -980,11 +1015,18 @@ function drawFrontier() {
 }
 
 const tipEl = document.getElementById("tip");
+const wakeCount = s => Object.values(s.wakes || {}).reduce((a, b) => a + b, 0);
+const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e3) + "k";
+function wakeLine(s) {
+  const parts = Object.entries(s.wakes || {}).sort((p, q) => q[1] - p[1]).map(([k, v]) => v + " " + k);
+  return wakeCount(s) + " automated wakes (" + parts.join(", ") + ")" + (s.wake_tokens ? " · ~" + fmtTok(s.wake_tokens) + " context tokens read" : "");
+}
 function tip(ev, s) {
   if (!ev) { tipEl.style.display = "none"; return; }
   tipEl.replaceChildren(
     el("div", {class: "id"}, short(s.id) + " · " + (s.project || "?")),
     el("div", {class: "meta"}, fmtTime(s.startMs) + " · active " + fmtDur(s.active) + " · ~" + s.turns + "t"),
+    ...(wakesMode === "mark" && wakeCount(s) ? [el("div", {class: "meta"}, wakeLine(s))] : []),
     el("div", {}, (s.first_user || "").slice(0, 160)),
   );
   tipEl.style.display = "block";
@@ -1036,6 +1078,7 @@ function drawDetail() {
   add("repos", (s.repos || []).join(", "));
   add("files", s.files && s.files.length ? s.files.length + " edited" : null);
   add("subagents", s.subagents && s.subagents.length ? String(s.subagents.length) : null);
+  add("wakes", wakeCount(s) ? wakeLine(s) : null);
   detail.append(dl);
   if (s.first_user) detail.append(el("div", {class: "q"}, s.first_user));
   const ns = neighbors.get(s.id);
@@ -1102,6 +1145,7 @@ paintLinks();
 function paintAxis() {
   for (const b of document.querySelectorAll("#idle button")) b.setAttribute("aria-pressed", String(b.dataset.idle === idleMode));
   for (const b of document.querySelectorAll("#ends button")) b.setAttribute("aria-pressed", String(b.dataset.ends === endsMode));
+  for (const b of document.querySelectorAll("#wakes button")) b.setAttribute("aria-pressed", String(b.dataset.wakes === wakesMode));
 }
 function axisToggle(sel, key, apply) {
   for (const b of document.querySelectorAll(sel)) {
@@ -1119,6 +1163,7 @@ function axisToggle(sel, key, apply) {
 }
 axisToggle("#idle button", IDLE_KEY, b => (idleMode = b.dataset.idle));
 axisToggle("#ends button", ENDS_KEY, b => (endsMode = b.dataset.ends));
+axisToggle("#wakes button", WAKES_KEY, b => (wakesMode = b.dataset.wakes));
 paintAxis();
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
 const ROWS_KEY = "claude-graph-rows";

@@ -57,6 +57,10 @@ class SessionRecord:
         default_factory=dict
     )  # toolUseId -> {agentType, description, agent_file}
     origin: str = ""  # the root session this one was /cleared from ("" for a root)
+    # Activity inside turns nobody typed (see wakes.py), as bursts like `segments`.
+    auto_segments: list = field(default_factory=list)
+    wakes: dict = field(default_factory=dict)  # automated turns by label
+    wake_tokens: int = 0  # context tokens read by each wake's first API call, summed
 
 
 @dataclass
@@ -373,6 +377,7 @@ def load_session_record(path) -> "SessionRecord | None":
 
     from . import sessions
     from .subagents import find_subagent_sessions
+    from .wakes import classify as classify_wakes
 
     try:
         text = Path(path).read_text(encoding="utf-8", errors="ignore")
@@ -412,6 +417,7 @@ def load_session_record(path) -> "SessionRecord | None":
         if c and c not in seen_cwd:
             seen_cwd.add(c)
             raw_cwds.append(c)
+    auto_ts, wakes, wake_tokens = classify_wakes(entries)
     for c in raw_cwds:
         root = sessions.canonical_repo_root(c)
         if root and root not in seen:
@@ -443,4 +449,7 @@ def load_session_record(path) -> "SessionRecord | None":
         # `/clear` keeps the pane and starts a new transcript that names the root
         # session on every record; the timeline draws the chain as one lane.
         origin=getattr(meta, "origin_session_id", "") or "",
+        auto_segments=activity_segments(auto_ts),
+        wakes=wakes,
+        wake_tokens=wake_tokens,
     )

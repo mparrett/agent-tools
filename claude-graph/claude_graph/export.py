@@ -28,6 +28,9 @@ def _session_dict(rec, lane):
         "first_user": rec.first_user or None,
         "lane": lane,
         "origin": rec.origin or None,
+        "auto_segments": [list(s) for s in rec.auto_segments],
+        "wakes": rec.wakes,
+        "wake_tokens": rec.wake_tokens,
         "subagents": [
             {"agent_type": s.get("agentType"), "description": s.get("description")}
             for s in rec.subagents.values()
