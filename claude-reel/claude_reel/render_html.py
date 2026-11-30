@@ -46,6 +46,7 @@ body {
 .session { display: flex; gap: 18px; font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
 .session .t { color: var(--cyan); }
 @media (max-width: 760px){ .session { display: none; } }
+a.tag.home { text-decoration: none; color: var(--cyan); white-space: nowrap; }
 .tools { display: flex; align-items: center; white-space: nowrap; }
 .theme { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; margin-right: 12px; cursor: pointer; }
 .theme:hover { color: var(--amber); }
@@ -262,7 +263,8 @@ h1.title {
 /* A phone's top bar fits on one row only without the tag and with tighter margins. */
 @media (max-width: 520px) {
   .topbar { gap: 10px; padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
-  .brand .tag { display: none; }
+  .brand .tag:not(.home) { display: none; }
+  .brand:has(.home) .name { display: none; }  /* the back link stands in for it */
   /* The rail shows the same count, and the top bar has no room for both. */
   .topbar .counter { display: none; }
   .brand, .live { white-space: nowrap; }
@@ -1394,12 +1396,14 @@ def render(
     reply_note: str | None = None,
     img=None,
     lazy=None,
+    home: str | None = None,
 ) -> str:
     """The whole deck. With `live_events` (the live server's stream URL, relative to
     the page), the page subscribes to it and applies the slides it sends. With
     `live_send` too, a reply bar posts there; `reply_note` says why there is none.
     `img` makes image URLs and `lazy` keeps large chip bodies back, as in
-    render_parts."""
+    render_parts. `home`, when set, turns the top bar's tag into a link back to the
+    multi-session index (relative to the page)."""
     meta = deck["meta"]
     slides_html, session_meta = render_parts(deck, img, lazy)
     counter_total = len(slides_html) - 1  # excludes the agenda
@@ -1426,7 +1430,7 @@ def render(
 </head><body>
 <div class="app">
   <div class="topbar">
-    <div class="brand"><span class="disc">◉</span><span class="name">claude<b>·</b>reel</span><span class="tag">recap</span>{badge}</div>
+    <div class="brand"><span class="disc">◉</span><span class="name">claude<b>·</b>reel</span>{f'<a class="tag home" href="{html.escape(home)}">‹ sessions</a>' if home else '<span class="tag">recap</span>'}{badge}</div>
     <div class="session" id="sess">{session_meta}</div>
     <div class="tools"><button class="theme" id="theme" data-keys="t · T" title="Theme: choose a slot and a palette (t steps the slot, Shift+T the palette)" aria-haspopup="true" aria-expanded="false">auto</button><div class="tmenu" id="tmenu" role="menu"></div><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
   </div>
