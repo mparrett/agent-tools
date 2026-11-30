@@ -670,11 +670,15 @@ function drawChart() {
     if (!chains.has(root)) chains.set(root, []);
     chains.get(root).push(s);
   }
-  // Every member but a chain's newest has been /cleared into a newer session.
+  // Ordered by first activity, not startMs: a /cleared session records its parent's
+  // start time, so startMs ties within a pane. Every member but the one active last
+  // (the frontier's pick) has been /cleared into a newer session.
   const superseded = new Set();
+  const lastAt = s => s.vis[s.vis.length - 1][1];
   for (const members of chains.values()) {
-    members.sort((a, b) => a.startMs - b.startMs);
-    for (let i = 0; i < members.length - 1; i++) superseded.add(members[i].id);
+    members.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
+    const newest = members.reduce((a, b) => (lastAt(b) > lastAt(a) ? b : a));
+    for (const m of members) if (m !== newest) superseded.add(m.id);
     for (let i = 1; i < members.length; i++) {
       const a = members[i - 1], b = members[i];
       const ya = laneY(a.lane) + LANE_H / 2, yb = laneY(b.lane) + LANE_H / 2;
