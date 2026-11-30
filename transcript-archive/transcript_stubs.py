@@ -348,12 +348,21 @@ class TranscriptLines:
         if arch is None:
             yield from stub
             return
+        read = 0
         try:
-            yield from arch
-        # zstd decodes lazily, so a damaged archive fails here, mid-stream, with
-        # the zstd library's own error class. What was read stays read; the
-        # stub's own later records still follow.
+            for line in arch:
+                read += 1
+                yield line
+        # zstd decodes lazily, so a damaged archive fails here with the zstd
+        # library's own error class. Failing before any line, it is as good as
+        # missing: read the stub alone. Partway, what was read stays read and
+        # the stub's own later records still follow.
         except Exception as e:
+            if not read:
+                _warn(self._prog, path, f"its archive could not be read ({e})")
+                stub.seek(0)
+                yield from stub
+                return
             _warn(self._prog, path, f"its archive is damaged ({e})", only="")
         # The archive already holds everything up to the marker. The marker and
         # the isMeta note after it exist only in the stub, so they're dropped:

@@ -229,14 +229,31 @@ def test_binary_archive_stream_reads_by_line(store):
         assert len(list(fh)) == ORIGINAL.count("\n")
 
 
-def test_damaged_archive_keeps_what_it_read_and_warns(store, capsys):
+def test_unreadable_archive_reads_the_stub_alone(store, capsys):
     projects, archive = store
     path = _archive(archive)
     data = bytearray(path.read_bytes())
-    data[12:40] = b"\xff" * 28  # garbage inside the frame
+    data[12:40] = b"\xff" * 28  # garbage before the first line decodes
     path.write_bytes(bytes(data))
     stub = _stub(projects, path, tail=_user("after resume", "2026-04-01T00:00:00Z"))
     texts = _texts(cl.load_raw_entries(str(stub)))
+    assert texts[0] == "first prompt" and "reply one" not in texts
+    assert texts[-1] == "after resume"
+    assert "could not be read" in capsys.readouterr().err
+
+
+def test_archive_damaged_partway_keeps_what_it_read(store, capsys):
+    projects, archive = store
+    body = "".join(
+        _assistant(f"reply {i} " + "x" * 200, "2026-01-01T10:00:05Z") for i in range(5000)
+    )
+    path = _archive(archive, content=body)
+    whole = path.read_bytes()
+    mid = len(whole) // 2
+    path.write_bytes(whole[:mid] + bytes(64) + whole[mid + 64 :])
+    stub = _stub(projects, path, tail=_user("after resume", "2026-04-01T00:00:00Z"))
+    texts = _texts(cl.load_raw_entries(str(stub)))
+    assert texts[0] == "reply 0 " + "x" * 200 and len(texts) < 5000
     assert texts[-1] == "after resume"
     assert "archive is damaged" in capsys.readouterr().err
 
