@@ -25,6 +25,7 @@ def _session_dict(rec, lane):
         "end": rec.end or None,
         "segments": [list(s) for s in rec.segments],
         "turns": rec.turns,
+        "human_turns": rec.human_turns,
         "first_user": rec.first_user or None,
         "lane": lane,
         "origin": rec.origin or None,

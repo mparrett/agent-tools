@@ -98,7 +98,7 @@ def _member_text(rec, glyph, *, also=(), hide_project=False):
     t.append(_when(rec.start), style=TIME_STYLE)
     if not hide_project:  # dropped when the whole group shares one project (lifted to header)
         t.append(f"  ({_project(rec)})")
-    t.append(f"  ~{rec.turns}t")
+    t.append(f"  {_turns(rec)}")
     if len(rec.repos) > 1:
         t.append("   ")
         t.append("⇄", style=TREE_STYLE)
@@ -367,6 +367,12 @@ def _anchor(rec):
     return _local(rec.end) or _local(rec.start)
 
 
+def _turns(rec) -> str:
+    """Turn count, split when some were automated: `47t +270 auto`."""
+    auto = rec.turns - rec.human_turns if rec.human_turns is not None else 0
+    return f"{rec.human_turns}t +{auto} auto" if auto else f"{rec.turns}t"
+
+
 # The timeline's left margin, so the lane gutter doesn't sit against the terminal edge.
 MARGIN = " "
 
@@ -390,7 +396,7 @@ def _gutter(rec, others, lanes, styles, width, *, own_glyph="●"):
 
 
 def _emit_timeline_row(
-    console, rec, recs, lanes, styles, width, links, fd, show_subagents, compact
+    console, rec, recs, lanes, styles, width, links, fd, show_subagents, compact, mark="●"
 ):
     """One session's timeline row plus its continuation lines (quote, links,
     expanded subagents), all behind the lane gutter."""
@@ -401,7 +407,7 @@ def _emit_timeline_row(
     # across days is timed by its last activity and tagged `since <start>`.
     started = _local(rec.start)
     multiday = started and at and started.date() != at.date()
-    line = _gutter(rec, others, lanes, styles, width)
+    line = _gutter(rec, others, lanes, styles, width, own_glyph=mark)
     line.append(f" {rec.id[:8]}  ")
     if at is None:
         line.append("?", style=TIME_STYLE)
@@ -416,7 +422,7 @@ def _emit_timeline_row(
         line.append(f"  since {started:%m-%d}", style="dim")
     line.append("  ")
     line.append(_project(rec), style=styles.get(_project(rec), ""))
-    line.append(f"  ~{rec.turns}t")
+    line.append(f"  {_turns(rec)}")
     if len(rec.repos) > 1:
         line.append("   ")
         line.append("⇄", style=TREE_STYLE)
@@ -466,10 +472,10 @@ def _emit_timeline_row(
             console.print(st, markup=False)
 
 
-def render_timeline(graph, console, *, show_subagents=False, compact=False):
+def render_timeline(graph, console, *, show_subagents=False, compact=False, since=None):
     """Timeline view: every loaded session, newest first, day-bucketed, with the
     concurrency lane gutter and shared-artifact link annotations."""
-    from .timeline import assign_lanes, peak_concurrency, session_links
+    from .timeline import assign_lanes, frontier, peak_concurrency, session_links
 
     recs = list(graph.records.values())
     if not recs:
@@ -490,6 +496,17 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
             styles[p] = PROJECT_PALETTE[len(styles) % len(PROJECT_PALETTE)]
     links = session_links(graph)
     fd = _file_display(graph)
+    # ◆ is on the frontier: its pane's latest session, as `claude-graph frontier` and
+    # the HTML chart list it for this window (hence `since`). ◇ is superseded: a newer
+    # session of the same pane exists. Neither (●) is a session with no datable
+    # activity or none in the window, which the frontier skips but nothing replaced.
+    latest = {e["session"] for e in frontier(recs, since=since)}
+    superseded = set()
+    panes: dict = {}
+    for r in dated:
+        panes.setdefault(r.origin or r.id, []).append(r)
+    for members in panes.values():
+        superseded.update(r.id for r in members[:-1])  # `dated` is oldest first
 
     # Digest line: the window at a glance, incl. the concurrency high-water mark.
     peak, peak_at = peak_concurrency(recs)
@@ -516,12 +533,27 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
             sep.append("─" * max(4, 40 - width * 2), style=TREE_STYLE)
             console.print(sep, markup=False)
         _emit_timeline_row(
-            console, rec, recs, lanes, styles, width, links, fd, show_subagents, compact
+            console,
+            rec,
+            recs,
+            lanes,
+            styles,
+            width,
+            links,
+            fd,
+            show_subagents,
+            compact,
+            mark="◆" if rec.id in latest else "◇" if rec.id in superseded else "●",
         )
 
     console.print("")
     legend = Text(MARGIN)
-    legend.append("● last active · │ also working then · lanes = wall-clock overlap", style="dim")
+    legend.append(
+        "◆ on the frontier · ◇ superseded: its pane was /cleared into a newer session"
+        " · ● other · │ also working then"
+        " · lanes = wall-clock overlap",
+        style="dim",
+    )
     if any(r.origin for r in recs):
         legend.append(" · ↺ /cleared: same pane, same lane", style="dim")
     console.print(legend, markup=False)
@@ -612,7 +644,7 @@ def render_seed(graph, seed_id, console, *, show_subagents=False, limit=None, co
     head = Text()
     head.append(f"◆ {seed.id[:8]}  ")
     head.append(_when(seed.start), style=TIME_STYLE)
-    head.append(f"  ({_project(seed)})  ~{seed.turns}t")
+    head.append(f"  ({_project(seed)})  {_turns(seed)}")
     if len(seed.repos) > 1:
         head.append("   ")
         head.append("⇄", style=TREE_STYLE)

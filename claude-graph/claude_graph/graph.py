@@ -51,7 +51,9 @@ class SessionRecord:
     start: str = ""
     end: str = ""
     segments: list = field(default_factory=list)  # [(start_iso, end_iso)] active bursts
-    turns: int = 0
+    turns: int = 0  # real turns: rows that start one (see wakes.turn_starter)
+    # Of those, the ones a person typed; None when unknown (a record built by hand).
+    human_turns: "int | None" = None
     first_user: str = ""  # first user message, truncated (a one-line "what was this?")
     subagents: dict = field(
         default_factory=dict
@@ -377,6 +379,7 @@ def load_session_record(path) -> "SessionRecord | None":
 
     from . import sessions
     from .subagents import find_subagent_sessions
+    from .wakes import HUMAN, turn_starter
     from .wakes import classify as classify_wakes
 
     try:
@@ -401,15 +404,25 @@ def load_session_record(path) -> "SessionRecord | None":
     # Canonical repos (worktree-normalized) from the RAW cwds the session recorded —
     # a session multi-belongs to every distinct repo it touched (Round 4).
     repos, seen = [], set()
-    turns = 0
-    first_user = ""
+    turns = human_turns = 0
+    # The topic is the first prompt a person typed. Counting every user row instead
+    # took tool results and Claude Code's injections (peer messages, compaction
+    # summaries, provenance markers) for turns and topics. A session nobody typed
+    # into falls back to its first automated prompt.
+    first_user = first_auto = ""
     raw_cwds, seen_cwd = [], set()
     timestamps = []
     for e in entries:
-        if e.get("type") == "user" and isinstance(e.get("message"), dict):
+        starter = turn_starter(e)
+        if starter is not None:
             turns += 1
-            if not first_user:
-                first_user = _first_user_text(e["message"].get("content"))
+            content = e["message"].get("content")
+            if starter == HUMAN:
+                human_turns += 1
+                if not first_user:
+                    first_user = _first_user_text(content)
+            elif not first_auto:
+                first_auto = _first_user_text(content)
         ts = e.get("timestamp")
         if ts:
             timestamps.append(ts)
@@ -417,6 +430,7 @@ def load_session_record(path) -> "SessionRecord | None":
         if c and c not in seen_cwd:
             seen_cwd.add(c)
             raw_cwds.append(c)
+    first_user = first_user or first_auto
     auto_runs, wakes, wake_tokens = classify_wakes(entries)
     for c in raw_cwds:
         root = sessions.canonical_repo_root(c)
@@ -444,6 +458,7 @@ def load_session_record(path) -> "SessionRecord | None":
         end=meta.end_time.isoformat() if meta.end_time else "",
         segments=activity_segments(timestamps),
         turns=turns,
+        human_turns=human_turns,
         first_user=first_user,
         subagents=find_subagent_sessions(path),
         # `/clear` keeps the pane and starts a new transcript that names the root

@@ -127,6 +127,8 @@ g.lit { opacity: 1; }
 g.lit .seg { stroke: var(--sel); stroke-width: 2; }
 .fdiamond { stroke: var(--panel); stroke-width: 1.5; cursor: pointer; }
 .fdiamond.dim { opacity: .3; }
+/* ◇: a session whose pane was /cleared into a newer one, so not on the frontier. */
+.fdiamond.hollow { fill: var(--bg); stroke-width: 1.6; }
 /* Collapsed, and on a phone, the chip shrinks to its dot. */
 #frontier.collapsed .fchip { width: auto; padding: 0; border: 0; background: none;
   font-size: 0; }
@@ -553,6 +555,11 @@ keyItem("right column: the frontier, each lane's latest session (or each pane ch
 keyItem("on the frontier: its id is in the right column (click to show it here)", sv => {
   sv.append(el("svg:path", {d: "M14,1 L20,7 L14,13 L8,7 Z", fill: "var(--muted)", class: "fdiamond"}));
 });
+keyItem("superseded: its pane was /cleared into a newer session", sv => {
+  const d = el("svg:path", {d: "M14,1 L20,7 L14,13 L8,7 Z", class: "fdiamond hollow"});
+  d.style.stroke = "var(--muted)";
+  sv.append(d);
+});
 
 function matches(s) {
   const q = document.getElementById("q").value.trim().toLowerCase();
@@ -663,8 +670,15 @@ function drawChart() {
     if (!chains.has(root)) chains.set(root, []);
     chains.get(root).push(s);
   }
+  // Ordered by first activity, not startMs: a /cleared session records its parent's
+  // start time, so startMs ties within a pane. Every member but the one active last
+  // (the frontier's pick) has been /cleared into a newer session.
+  const superseded = new Set();
+  const lastAt = s => s.vis[s.vis.length - 1][1];
   for (const members of chains.values()) {
-    members.sort((a, b) => a.startMs - b.startMs);
+    members.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
+    const newest = members.reduce((a, b) => (lastAt(b) > lastAt(a) ? b : a));
+    for (const m of members) if (m !== newest) superseded.add(m.id);
     for (let i = 1; i < members.length; i++) {
       const a = members[i - 1], b = members[i];
       const ya = laneY(a.lane) + LANE_H / 2, yb = laneY(b.lane) + LANE_H / 2;
@@ -725,11 +739,15 @@ function drawChart() {
         grp.append(el("svg:rect", {x: x(a), y: y - BAR_H / 2, width: Math.max(2, x(b) - x(a)), height: BAR_H, rx: 3, fill: "url(#autohatch)", class: "auto"}));
       }
     }
-    if (marked.has(s.id) && !chartOpen.has(s.id)) {
-      const cx = x(last) + 9;
+    // In a sorted frontier mode every session ends in a diamond: ◆ on the frontier,
+    // ◇ superseded (its pane moved on), matching the CLI timeline's gutter marks.
+    const hollow = !marked.has(s.id) && superseded.has(s.id) && !frontierCollapsed && frontierMode !== "lanes";
+    if ((marked.has(s.id) || hollow) && !chartOpen.has(s.id)) {
+      const cx = x(last) + 9, c = color.get(s.project || "?");
       const d = el("svg:path", {d: `M${cx},${y - 6} L${cx + 6},${y} L${cx},${y + 6} L${cx - 6},${y} Z`,
-        fill: color.get(s.project || "?"), class: "fdiamond" + (off ? " dim" : "")});
-      d.append(el("svg:title", {}, s.id + " · on the frontier (click to show and copy the id)"));
+        fill: c, class: "fdiamond" + (hollow ? " hollow" : "") + (off ? " dim" : "")});
+      if (hollow) d.style.stroke = c;
+      d.append(el("svg:title", {}, s.id + (hollow ? " · superseded: its pane was /cleared into a newer session" : " · on the frontier") + " (click to show and copy the id)"));
       d.addEventListener("click", ev => pillClick(s.id, ev, chartOpen, drawChart));
       pillLayer.append(d);
     } else if (labelRoom.get(s.id) || s.id === selected || chartOpen.has(s.id)) {
@@ -1015,6 +1033,12 @@ function drawFrontier() {
 }
 
 const tipEl = document.getElementById("tip");
+// Turn count, split when some were automated: "47t +270 auto". Documents from before
+// human_turns existed carry only the total.
+function turnsText(s) {
+  const auto = s.human_turns == null ? 0 : s.turns - s.human_turns;
+  return auto ? s.human_turns + "t +" + auto + " auto" : s.turns + "t";
+}
 const wakeCount = s => Object.values(s.wakes || {}).reduce((a, b) => a + b, 0);
 const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e3) + "k";
 function wakeLine(s) {
@@ -1025,7 +1049,7 @@ function tip(ev, s) {
   if (!ev) { tipEl.style.display = "none"; return; }
   tipEl.replaceChildren(
     el("div", {class: "id"}, short(s.id) + " · " + (s.project || "?")),
-    el("div", {class: "meta"}, fmtTime(s.startMs) + " · active " + fmtDur(s.active) + " · ~" + s.turns + "t"),
+    el("div", {class: "meta"}, fmtTime(s.startMs) + " · active " + fmtDur(s.active) + " · " + turnsText(s)),
     ...(wakesMode === "mark" && wakeCount(s) ? [el("div", {class: "meta"}, wakeLine(s))] : []),
     el("div", {}, (s.first_user || "").slice(0, 160)),
   );
@@ -1047,7 +1071,7 @@ function drawList() {
     const body = el("div");
     const links = neighbors.get(s.id).length;
     body.append(
-      el("div", {class: "meta"}, [s.project || "?", isNaN(s.endMs) ? null : "last " + fmtTime(s.endMs), "active " + fmtDur(s.active), "~" + s.turns + "t", links ? links + " linked" : null, s.origin ? "↺ from " + short(s.origin) : null].filter(Boolean).join(" · ")),
+      el("div", {class: "meta"}, [s.project || "?", isNaN(s.endMs) ? null : "last " + fmtTime(s.endMs), "active " + fmtDur(s.active), turnsText(s), links ? links + " linked" : null, s.origin ? "↺ from " + short(s.origin) : null].filter(Boolean).join(" · ")),
       el("div", {class: "quote"}, s.first_user || ""),
     );
     row.append(dot, el("span", {class: "id"}, short(s.id)), body);
@@ -1069,7 +1093,7 @@ function drawDetail() {
   add("first", isNaN(s.startMs) ? null : fmtTime(s.startMs));
   add("last", isNaN(s.endMs) ? null : fmtTime(s.endMs));
   add("active", fmtDur(s.active) + " in " + s.segs.length + " segment" + (s.segs.length === 1 ? "" : "s"));
-  add("turns", "~" + s.turns);
+  add("turns", turnsText(s));
   // The packed lane, which the CLI and JSON report; aligned rows only reorder the page.
   add("lane", String(s.lane0 ?? s.lane));
   add("cleared from", s.origin ? short(s.origin) : null);

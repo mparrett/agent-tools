@@ -278,3 +278,39 @@ def test_first_user_text_keeps_unknown_leading_tag():
 def test_first_user_text_ignores_tool_results():
     # tool_result blocks aren't prose; skipping them leaves "" for the caller.
     assert _first_user_text([{"type": "tool_result", "content": "ok"}]) == ""
+
+
+def test_loader_takes_the_topic_and_turns_from_what_a_person_typed(tmp_path):
+    import json
+
+    from claude_graph.graph import load_session_record
+
+    rows = [
+        {
+            "type": "user",
+            "timestamp": "2026-11-28T09:00:00Z",
+            "origin": {"kind": "peer"},
+            "turnOrigin": "peer",
+            "isMeta": True,
+            "message": {
+                "content": "Another Claude session sent a message: <cross-session-message …"
+            },
+        },
+        {
+            "type": "user",
+            "timestamp": "2026-11-28T09:01:00Z",
+            "origin": {"kind": "human"},
+            "turnOrigin": "human",
+            "message": {"content": "fix the login flow"},
+        },
+        {
+            "type": "user",
+            "timestamp": "2026-11-28T09:01:05Z",
+            "message": {"content": [{"type": "tool_result", "content": "ok"}]},
+        },
+    ]
+    p = tmp_path / "deadbeef.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    rec = load_session_record(p)
+    assert rec.first_user == "fix the login flow"
+    assert (rec.turns, rec.human_turns) == (2, 1)  # the tool result is not a turn
