@@ -178,7 +178,7 @@ def test_frontier_view_recent_and_by_project():
     g = build_session_graph(recs)
     now = datetime(2026, 7, 1, 12, 30, tzinfo=timezone.utc)
     c = _console()
-    render_frontier(g, frontier(recs), c, now=now)
+    render_frontier(g, frontier(recs), c, by="recent", now=now)
     out = _out(c)
     assert "frontier · 2 threads · 2 projects" in out
     assert out.index("cccc3333") < out.index("bbbb2222")

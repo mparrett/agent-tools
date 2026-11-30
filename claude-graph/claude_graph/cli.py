@@ -6,7 +6,7 @@
     claude-graph scan [window]      the artifact-group map (the old default)
     claude-graph json [window|id]   the canonical JSON document
     claude-graph html [window|id]   a static HTML page over that same document
-    claude-graph frontier [window]  each pane chain's latest session (--by recent|project)
+    claude-graph frontier [window]  each pane chain's latest session (--by project|recent)
 
 window: today | 7d | 2026-06-30   ·   also -d/--days, --since, -p/--project, -n
 `--json` on any view dumps the same document (seed-scoped for a seed); `html` draws it.
@@ -135,7 +135,7 @@ def _cmd_timeline(cutoff, project, limit, show_subagents, console, compact=False
     return 0
 
 
-def _cmd_frontier(cutoff, project, limit, console, by="recent", sink=None):
+def _cmd_frontier(cutoff, project, limit, console, by="project", sink=None):
     # Same load as the timeline: the frontier is the window's latest work per chain.
     recs, total = _load_window(cutoff, project, limit, activity_cutoff=cutoff)
     graph = build_session_graph(recs)
@@ -302,7 +302,7 @@ def main(argv=None) -> int:
         "--by",
         choices=("recent", "project"),
         default=None,
-        help="frontier: newest first (default), or grouped by project, most recent first",
+        help="frontier: grouped by project, most recent first (default, as the HTML page opens), or newest first",
     )
     p.add_argument(
         "--scaffold",
@@ -420,7 +420,7 @@ def main(argv=None) -> int:
             )
         if mode == "frontier":
             return _cmd_frontier(
-                cutoff, args.project, args.count, console, args.by or "recent", sink
+                cutoff, args.project, args.count, console, args.by or "project", sink
             )
         if mode == "scan":
             return _cmd_scan(
