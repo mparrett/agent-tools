@@ -72,7 +72,9 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #chartrow { display: flex; align-items: flex-start; margin: 0 16px; border: 1px solid var(--rule);
   border-radius: 8px; overflow: hidden; background: var(--panel); }
 @media (max-width: 860px) { #chartrow { margin: 0 8px; } }
-#chartwrap { overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+#chartwrap { overflow-x: auto; flex: 1 1 auto; min-width: 0; cursor: grab; }
+#chartwrap svg { user-select: none; -webkit-user-select: none; }
+#chartwrap.panning, #chartwrap.panning * { cursor: grabbing; }
 /* Zoomed out narrower than the panel, the chart hugs the right, next to the frontier;
    wider, the auto margin collapses to 0 and scrolling is unchanged. */
 #chart { display: block; margin-left: auto; }
@@ -300,6 +302,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
     <li><b>wakes: mark</b> stripes activity in turns nobody typed: <code>/loop</code> and cron wakeups, background tasks finishing, messages from other sessions, and resumes nobody typed into. Under <b>idle: collapse</b>, a stretch only automation filled then folds like any idle one. Each session's detail lists its wakes and the context tokens they read.</li>
     <li><b>rows: compact</b> draws 18px lanes instead of 24px, so more of a busy window fits on screen.</li>
     <li>Zoom: <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
+    <li>Pan: drag the chart with the mouse, sideways through time or up and down through lanes. A press that barely moves is still a click.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
   <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle and ends settings are remembered in this browser.</p>
@@ -1213,6 +1216,43 @@ for (const b of document.querySelectorAll("#rows button")) {
     zoom(ev.scale / lastScale, ev.clientX - wrap.getBoundingClientRect().left);
     lastScale = ev.scale;
   });
+}
+// Drag to pan: a mouse drag on the chart scrolls it sideways (the wrap) and up and
+// down (the page). A press that moves less than a few pixels stays a click, so bars,
+// pills and diamonds keep working; touch keeps the browser's own panning.
+{
+  const wrap = document.getElementById("chartwrap");
+  let drag = null;
+  const swallow = e => { e.stopPropagation(); e.preventDefault(); };
+  wrap.addEventListener("pointerdown", ev => {
+    if (ev.pointerType !== "mouse" || ev.button !== 0) return;
+    drag = {x: ev.clientX, y: ev.clientY, left: wrap.scrollLeft, top: window.scrollY, id: ev.pointerId, moved: false};
+  });
+  wrap.addEventListener("pointermove", ev => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      wrap.setPointerCapture(ev.pointerId);
+      wrap.classList.add("panning");
+      tip(null);
+    }
+    wrap.scrollLeft = drag.left - dx;
+    window.scrollTo(window.scrollX, drag.top - dy);
+  });
+  const end = () => {
+    if (drag && drag.moved) {
+      wrap.classList.remove("panning");
+      // The click that ends a drag isn't a selection. Not every browser fires one
+      // after a captured drag, so the guard lapses on the next tick either way.
+      wrap.addEventListener("click", swallow, {capture: true, once: true});
+      setTimeout(() => wrap.removeEventListener("click", swallow, {capture: true}), 0);
+    }
+    drag = null;
+  };
+  wrap.addEventListener("pointerup", end);
+  wrap.addEventListener("pointercancel", end);
 }
 if (doc.seed && byId.has(doc.seed)) selected = doc.seed;
 relayout();
