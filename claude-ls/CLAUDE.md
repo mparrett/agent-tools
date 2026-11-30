@@ -36,7 +36,8 @@ listing would filter, search wouldn't, and nothing would fail.
 
 ## Archived transcripts (stubs)
 
-A local tool may replace an old or large transcript with a small **stub** at the
+The format is specified in `transcript-archive/FORMAT.md`; this section is how
+claude-ls applies it. A local tool may replace an old or large transcript with a small **stub** at the
 same path. The stub keeps the original's head and latest metadata records, then a
 record with a top-level `transcriptArchive` object pointing at a zstd copy of the
 original, then an isMeta note. A resumed session appends below that. The archiver
