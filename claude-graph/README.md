@@ -74,7 +74,17 @@ it came from; sessions also carry `origin`), and the peak-concurrency stat. The 
 renderers and this exporter are two views over the same model, so a frontend consumes
 exactly what the terminal shows. `window_start` records the window's lower bound
 (timeline view) so a drawing can stop there instead of at a long-lived session's
-oldest activity.
+oldest activity. `frontier` lists each pane chain's latest session (see below).
+
+### Frontier
+
+`frontier [window]` answers "where does each thread of work stand": one row per pane
+chain (a session plus everything `/clear`ed from it), showing its latest session,
+newest first. `--by project` groups the rows by project, with the most recently touched
+project first and each group newest first. The unit is the chain, not the lane: lanes
+are a layout, and a freed lane gets reused by an unrelated session. The JSON document
+carries the same list as `frontier`, and the HTML page's frontier column has
+`lanes · recent · project` modes that draw it.
 
 ### HTML
 

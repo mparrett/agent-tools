@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timezone
 
 from .graph import group_weight, is_scaffold_group
-from .timeline import assign_lanes, peak_concurrency, segments_overlap
+from .timeline import assign_lanes, frontier, peak_concurrency, segments_overlap
 
 
 def _session_dict(rec, lane):
@@ -76,16 +76,13 @@ def graph_to_doc(
     ]
 
     peak, peak_at = peak_concurrency(recs)
+    since = datetime.fromtimestamp(window_start, timezone.utc) if window_start is not None else None
     return {
         "version": 1,
         "seed": seed,
         "query": query,
         "window_total": window_total,
-        "window_start": (
-            datetime.fromtimestamp(window_start, timezone.utc).isoformat()
-            if window_start is not None
-            else None
-        ),
+        "window_start": since.isoformat() if since else None,
         "sessions": [_session_dict(r, lanes.get(r.id, 0)) for r in recs],
         "groups": [
             {
@@ -105,6 +102,9 @@ def graph_to_doc(
             "at": peak_at.isoformat() if peak_at else None,
         },
         "linked_sessions": len({i for pair in pair_artifacts for i in pair}),
+        # Each pane chain's latest session, newest first (see timeline.frontier):
+        # the CLI's `frontier` view and the page's sorted frontier both draw this.
+        "frontier": [{**e, "last": e["last"].isoformat()} for e in frontier(recs, since=since)],
     }
 
 

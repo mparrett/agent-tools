@@ -119,3 +119,36 @@ def test_cleared_sessions_keep_their_pane_lane():
     e = _seg_rec("eeee", ("2026-07-01T10:30:00Z", "2026-07-01T11:30:00Z"))
     lanes = assign_lanes([a, b, c, d, e])
     assert {lanes["dddd"], lanes["eeee"]} == {0, 1} and lanes["cccc"] == 2
+
+
+def test_frontier_is_one_entry_per_pane_chain():
+    from datetime import datetime, timezone
+
+    from claude_graph.timeline import frontier, group_by_project
+
+    # a and its /clear child c are one chain; c is the newer, so c stands for it
+    a = _seg_rec("aaaa", ("2026-07-01T09:00:00Z", "2026-07-01T10:00:00Z"), repos=["/r/alpha"])
+    c = _seg_rec(
+        "cccc", ("2026-07-01T11:00:00Z", "2026-07-01T12:00:00Z"), origin="aaaa", repos=["/r/alpha"]
+    )
+    b = _seg_rec("bbbb", ("2026-07-01T09:00:00Z", "2026-07-01T11:30:00Z"), repos=["/r/beta"])
+    # a chain whose root is outside the loaded records still counts
+    d = _seg_rec(
+        "dddd", ("2026-07-01T08:00:00Z", "2026-07-01T08:30:00Z"), origin="gone", repos=["/r/alpha"]
+    )
+    out = frontier([a, b, c, d])
+    assert [(e["session"], e["chain"], e["sessions"]) for e in out] == [
+        ("cccc", "aaaa", 2),
+        ("bbbb", "bbbb", 1),
+        ("dddd", "gone", 1),
+    ]
+    since = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    assert [e["session"] for e in frontier([a, b, c, d], since=since)] == ["cccc", "bbbb"]
+
+    by_repo = {"aaaa": "alpha", "bbbb": "beta", "cccc": "alpha", "dddd": "alpha"}
+    groups = group_by_project(out, lambda e: by_repo[e["session"]])
+    # alpha was touched most recently, so it leads, and stays newest first inside
+    assert [(p, [e["session"] for e in es]) for p, es in groups] == [
+        ("alpha", ["cccc", "dddd"]),
+        ("beta", ["bbbb"]),
+    ]

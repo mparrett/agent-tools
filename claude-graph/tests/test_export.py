@@ -96,3 +96,24 @@ def test_window_start_is_carried_as_iso():
     assert graph_to_doc(_graph())["window_start"] is None
     doc = graph_to_doc(_graph(), window_start=1782900000)
     assert doc["window_start"].startswith("2026-07-01T")
+
+
+def test_doc_carries_the_frontier():
+    a = SessionRecord(
+        id="aaaa",
+        start="2026-07-01T09:00:00Z",
+        end="2026-07-01T10:00:00Z",
+        segments=[("2026-07-01T09:00:00Z", "2026-07-01T10:00:00Z")],
+    )
+    c = SessionRecord(
+        id="cccc",
+        origin="aaaa",
+        start="2026-07-01T11:00:00Z",
+        end="2026-07-01T12:00:00Z",
+        segments=[("2026-07-01T11:00:00Z", "2026-07-01T12:00:00Z")],
+    )
+    doc = graph_to_doc(build_session_graph([a, c]))
+    assert doc["frontier"] == [
+        {"session": "cccc", "chain": "aaaa", "sessions": 2, "last": "2026-07-01T12:00:00+00:00"}
+    ]
+    json.dumps(doc)

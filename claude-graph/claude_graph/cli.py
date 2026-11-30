@@ -6,6 +6,7 @@
     claude-graph scan [window]      the artifact-group map (the old default)
     claude-graph json [window|id]   the canonical JSON document
     claude-graph html [window|id]   a static HTML page over that same document
+    claude-graph frontier [window]  each pane chain's latest session (--by recent|project)
 
 window: today | 7d | 2026-06-30   ·   also -d/--days, --since, -p/--project, -n
 `--json` on any view dumps the same document (seed-scoped for a seed); `html` draws it.
@@ -17,7 +18,7 @@ import re
 import sys
 import time
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from rich.console import Console
@@ -26,9 +27,16 @@ from . import __version__, sessions
 from .export import dump_doc, graph_to_doc
 from .graph import build_session_graph, load_session_record, parse_ts
 from .htmlpage import render_html
-from .render import render_file_lookup, render_graph_tree, render_seed, render_timeline
+from .render import (
+    render_file_lookup,
+    render_frontier,
+    render_graph_tree,
+    render_seed,
+    render_timeline,
+)
+from .timeline import frontier
 
-MODES = ("timeline", "scan", "seed", "json", "html", "file")
+MODES = ("timeline", "scan", "seed", "json", "html", "file", "frontier")
 
 _WINDOW_RE = re.compile(r"\d+d|today|\d{4}-\d{2}-\d{2}|.+\.\..+")
 
@@ -124,6 +132,19 @@ def _cmd_timeline(cutoff, project, limit, show_subagents, console, compact=False
     else:
         render_timeline(graph, console, show_subagents=show_subagents, compact=compact)
         _truncation_note(console, len(recs), total)
+    return 0
+
+
+def _cmd_frontier(cutoff, project, limit, console, by="recent", sink=None):
+    # Same load as the timeline: the frontier is the window's latest work per chain.
+    recs, total = _load_window(cutoff, project, limit, activity_cutoff=cutoff)
+    graph = build_session_graph(recs)
+    if sink:
+        sink(graph_to_doc(graph, window_total=total, window_start=cutoff))
+        return 0
+    since = datetime.fromtimestamp(cutoff, timezone.utc) if cutoff is not None else None
+    render_frontier(graph, frontier(recs, since=since), console, by=by)
+    _truncation_note(console, len(recs), total)
     return 0
 
 
@@ -278,6 +299,12 @@ def main(argv=None) -> int:
         help="max groups the scan draws (0 = all; default 15)",
     )
     p.add_argument(
+        "--by",
+        choices=("recent", "project"),
+        default=None,
+        help="frontier: newest first (default), or grouped by project, most recent first",
+    )
+    p.add_argument(
         "--scaffold",
         action="store_true",
         help="include scaffolding-file groups (MEMORY.md, handoffs, …) in the scan",
@@ -349,6 +376,8 @@ def main(argv=None) -> int:
     want_html = mode == "html" or html_seed
     if (args.output or args.open) and not want_html:
         p.error("-o/--output and --open apply to the html view")
+    if args.by and mode != "frontier":
+        p.error("--by applies to the frontier view")
     if want_html:
         title = f"claude-graph · {seed[:8]}" if seed else "claude-graph timeline"
         sink = _html_sink(args.output, args.open, title)
@@ -388,6 +417,10 @@ def main(argv=None) -> int:
                 console,
                 args.compact,
                 sink,
+            )
+        if mode == "frontier":
+            return _cmd_frontier(
+                cutoff, args.project, args.count, console, args.by or "recent", sink
             )
         if mode == "scan":
             return _cmd_scan(

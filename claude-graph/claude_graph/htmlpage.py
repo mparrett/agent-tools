@@ -101,12 +101,29 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #frontier .ftog { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0;
   padding: 0; cursor: pointer; }
 #frontier .ftog:hover { color: var(--fg); }
+#frontier .fh { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#frontier .fmode { display: inline-flex; }
+#frontier .fmode button { font: inherit; font-size: 10px; color: var(--muted); background: none; cursor: pointer;
+  border: 1px solid var(--rule); padding: 0 5px; margin-left: -1px; line-height: 16px; }
+#frontier .fmode button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+#frontier .fmode button:last-child { border-radius: 0 4px 4px 0; }
+#frontier .fmode button[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
+/* Sorted modes: a list that scrolls on its own, not rows pinned to lanes. */
+#frontier .flist { position: absolute; top: 24px; left: 0; right: 0; bottom: 0; overflow-y: auto; }
+#frontier.flow .fr { position: relative; left: auto; right: auto; top: auto; }
+#frontier.flow .fr.on { box-shadow: none; }
+#frontier .fgh { display: flex; align-items: center; gap: 6px; padding: 8px 8px 2px; font-size: 11px; }
+#frontier .fgh .fchip { width: auto; max-width: 16ch; white-space: nowrap; }
+#frontier .fempty { padding: 8px; }
+g.lit { opacity: 1; }
+g.lit .seg { stroke: var(--sel); stroke-width: 2; }
 /* Collapsed, and on a phone, the chip shrinks to its dot. */
 #frontier.collapsed .fchip { width: auto; padding: 0; border: 0; background: none;
   font-size: 0; }
 #frontier.collapsed .fchip::before { margin: 0; width: 10px; height: 10px; }
 @media (max-width: 860px) {
   #frontier { flex-basis: 150px; }
+  #frontier .fword { display: none; }
   #frontier .fchip { width: auto; padding: 0; border: 0; background: none; font-size: 0; }
 }
 #frontier.collapsed { flex-basis: 30px; }
@@ -302,6 +319,7 @@ if (!isNaN(ws) && ws > t0 && ws < t1) t0 = ws;
 // session whose work all predates the window takes no lane.
 for (const s of sessions) s.vis = s.segs.filter(([, b]) => b >= t0).map(([a, b]) => [Math.max(a, t0), b]);
 const shown = sessions.filter(s => s.vis.length);
+const shownIds = new Set(shown.map(s => s.id));
 let lanes = 1;
 for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 let pxPerHour = Math.max(6, Math.min(80, (window.innerWidth - LEFT - RIGHT) / Math.max(1, (t1 - t0) / 36e5)));
@@ -359,7 +377,7 @@ keyItem("session id: click to toggle and copy", sv => {
   g.append(el("svg:rect", {x: 1, y: 0, width: 26, height: 14, rx: 7}), el("svg:text", {x: 6, y: 10.5}, "c8…"));
   sv.append(g);
 });
-keyItem("right column: the frontier, each lane's latest session", sv => {
+keyItem("right column: the frontier, each lane's latest session (or each pane chain's, when sorted)", sv => {
   sv.append(el("svg:line", {x1: 20, x2: 20, y1: 0, y2: 14, class: "grid", "stroke-width": 2}), el("svg:rect", {x: 2, y: 4, width: 14, height: 6, rx: 2, fill: "var(--muted)"}));
 });
 
@@ -437,7 +455,7 @@ function drawChart() {
   for (const s of shown) {
     const y = laneY(s.lane) + LANE_H / 2;
     const off = !matches(s) || (focus && !focus.has(s.id));
-    const grp = el("svg:g", {class: (off ? "dim" : "") + (s.id === selected ? " chosen" : "")});
+    const grp = el("svg:g", {class: (off ? "dim" : "") + (s.id === selected ? " chosen" : ""), "data-sid": s.id});
     const first = s.vis[0][0], last = s.vis[s.vis.length - 1][1];
     grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
     for (const [a, b] of s.vis) {
@@ -494,48 +512,128 @@ function toggleFrontier() {
   try { localStorage.setItem(FRONTIER_KEY, frontierCollapsed ? "collapsed" : "open"); } catch (e) { /* storage blocked */ }
   drawFrontier();
 }
+// Sort modes. "lanes" keeps one row per lane, level with it. "recent" and "project"
+// list doc.frontier, which holds each pane chain's latest session. It is computed in
+// Python, so the CLI's `frontier` view lists the same set. The list scrolls on its own
+// instead of lining up with the lanes, so hovering a row lights its session's bars.
+const MODE_KEY = "claude-graph-frontier-mode";
+const FRONTIER_MODES = ["lanes", "recent", "project"];
+let frontierMode = "lanes";
+try {
+  const m = localStorage.getItem(MODE_KEY);
+  if (FRONTIER_MODES.includes(m)) frontierMode = m;
+} catch (e) { /* storage blocked */ }
+function setFrontierMode(m) {
+  frontierMode = m;
+  try { localStorage.setItem(MODE_KEY, m); } catch (e) { /* storage blocked */ }
+  drawFrontier();
+}
+function lightLane(id, on) {
+  const g = svg.querySelector(`g[data-sid="${CSS.escape(id)}"]`);
+  if (g) g.classList.toggle("lit", on);
+}
+function frontierRow(s, end, focus, {chip = true, chainLen = 1} = {}) {
+  const open = s.id === selected;
+  // The open row sits over its neighbours in lanes mode, so it never dims: at 30%
+  // opacity the rows beneath would show through its prompt.
+  const off = !open && (!matches(s) || (focus && !focus.has(s.id)));
+  const row = el("div", {class: "fr" + (off ? " dim" : "") + (open ? " on" : "")});
+  // A closed row is exactly one lane tall; the open one grows to fit its prompt.
+  row.style[open ? "minHeight" : "height"] = (LANE_H - 4) + "px";
+  const project = s.project || "?";
+  if (chip) {
+    const c = el("span", {class: "fchip", title: project}, project);
+    c.style.setProperty("--c", color.get(project));
+    row.append(c);
+  }
+  row.append(frontierPill(s.id), el("span", {class: "meta"}, fmtAgo(Date.now() - end)));
+  if (chainLen > 1) row.append(el("span", {class: "meta", title: chainLen + " sessions in this pane chain (/clear)"}, "↺" + chainLen));
+  if (open) row.append(el("div", {class: "fq"}, s.first_user || "(no prompt recorded)"));
+  row.title = project + " · last " + fmtTime(end) + (open || frontierCollapsed ? "" : " · tap for the prompt");
+  row.addEventListener("click", () => select(s.id));
+  row.addEventListener("mouseenter", () => lightLane(s.id, true));
+  row.addEventListener("mouseleave", () => lightLane(s.id, false));
+  return row;
+}
 function drawFrontier() {
   frontier.classList.toggle("collapsed", frontierCollapsed);
-  const tog = el("button", {class: "ftog", title: frontierCollapsed ? "expand the frontier" : "collapse the frontier", "aria-expanded": String(!frontierCollapsed)}, frontierCollapsed ? "«" : "frontier »");
+  const flow = frontierMode !== "lanes" && !frontierCollapsed;
+  frontier.classList.toggle("flow", flow);
+  const tog = el("button", {class: "ftog", title: frontierCollapsed ? "expand the frontier" : "collapse the frontier", "aria-expanded": String(!frontierCollapsed)});
+  if (frontierCollapsed) tog.textContent = "«";
+  else tog.append(el("span", {class: "fword"}, "frontier "), document.createTextNode("»"));
   tog.addEventListener("click", toggleFrontier);
   const head = el("div", {class: "fh"});
   head.append(tog);
+  if (!frontierCollapsed) {
+    const seg = el("span", {class: "fmode"});
+    const tips = {lanes: "one row per lane, level with it", recent: "each pane chain's latest session, newest first", project: "pane chains grouped by project, most recent project first"};
+    for (const m of FRONTIER_MODES) {
+      const b = el("button", {"aria-pressed": String(m === frontierMode), title: tips[m]}, m);
+      b.addEventListener("click", () => setFrontierMode(m));
+      seg.append(b);
+    }
+    head.append(seg);
+  }
   frontier.replaceChildren(head);
   frontier.style.height = (laneY(lanes) + 8) + "px";
   const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;
-  const latest = new Map();
-  for (const s of shown) {
-    const end = s.vis[s.vis.length - 1][1];
-    const cur = latest.get(s.lane);
-    if (!cur || end > cur.vis[cur.vis.length - 1][1]) latest.set(s.lane, s);
-  }
-  for (const [lane, s] of latest) {
-    const end = s.vis[s.vis.length - 1][1];
-    const open = s.id === selected;
-    // The open row sits over its neighbours, so it never dims: at 30% opacity the rows
-    // beneath would show through its prompt.
-    const off = !open && (!matches(s) || (focus && !focus.has(s.id)));
-    const row = el("div", {class: "fr" + (off ? " dim" : "") + (open ? " on" : "")});
-    row.style.top = (laneY(lane) + 2) + "px";
-    // A closed row is exactly one lane tall; the open one grows to fit its prompt.
-    row.style[open ? "minHeight" : "height"] = (LANE_H - 4) + "px";
-    const project = s.project || "?";
-    const chip = el("span", {class: "fchip", title: project}, project);
-    chip.style.setProperty("--c", color.get(project));
-    row.append(chip, frontierPill(s.id), el("span", {class: "meta"}, fmtAgo(Date.now() - end)));
-    if (open) row.append(el("div", {class: "fq"}, s.first_user || "(no prompt recorded)"));
-    row.title = project + " · last " + fmtTime(end) + (open || frontierCollapsed ? "" : " · tap for the prompt");
-    row.addEventListener("click", () => select(s.id));
-    frontier.append(row);
-    // Near the bottom lanes the prompt would run past the column, which the chart panel
-    // clips; open upward instead, keeping the row's bottom on its lane.
-    if (open && !frontierCollapsed) {
-      const limit = laneY(lanes) + 8;
-      if (row.offsetTop + row.offsetHeight > limit) {
-        row.style.top = Math.max(0, laneY(lane) + LANE_H - 2 - row.offsetHeight) + "px";
+
+  if (!flow) {
+    const latest = new Map();
+    for (const s of shown) {
+      const end = s.vis[s.vis.length - 1][1];
+      const cur = latest.get(s.lane);
+      if (!cur || end > cur.vis[cur.vis.length - 1][1]) latest.set(s.lane, s);
+    }
+    for (const [lane, s] of latest) {
+      const row = frontierRow(s, s.vis[s.vis.length - 1][1], focus);
+      row.style.top = (laneY(lane) + 2) + "px";
+      frontier.append(row);
+      // Near the bottom lanes the prompt would run past the column, which the chart
+      // panel clips; open upward instead, keeping the row's bottom on its lane.
+      if (s.id === selected && !frontierCollapsed) {
+        const limit = laneY(lanes) + 8;
+        if (row.offsetTop + row.offsetHeight > limit) {
+          row.style.top = Math.max(0, laneY(lane) + LANE_H - 2 - row.offsetHeight) + "px";
+        }
       }
     }
+    return;
   }
+
+  const list = el("div", {class: "flist"});
+  const entries = (doc.frontier || [])
+    // Only sessions drawn in the chart, so every row has bars to light on hover.
+    .filter(e => shownIds.has(e.session))
+    .map(e => ({...e, s: byId.get(e.session), end: t(e.last)}));
+  if (frontierMode === "recent") {
+    for (const e of entries) list.append(frontierRow(e.s, e.end, focus, {chainLen: e.sessions}));
+  } else {
+    // Entries arrive newest first, so insertion order already puts the most recently
+    // touched project first and keeps each group newest first.
+    const groups = new Map();
+    for (const e of entries) {
+      const p = e.s.project || "?";
+      if (!groups.has(p)) groups.set(p, []);
+      groups.get(p).push(e);
+    }
+    for (const [p, es] of groups) {
+      const h = el("div", {class: "fgh"});
+      const c = el("span", {class: "fchip", title: p}, p);
+      c.style.setProperty("--c", color.get(p));
+      h.append(c, el("span", {class: "meta"}, es.length + " · " + fmtAgo(Date.now() - es[0].end)));
+      list.append(h);
+      for (const e of es) list.append(frontierRow(e.s, e.end, focus, {chip: false, chainLen: e.sessions}));
+    }
+  }
+  if (!entries.length) list.append(el("div", {class: "meta fempty"}, "no active threads"));
+  frontier.append(list);
+  // Chains outnumber lanes (that is why this list exists), so a column sized by the
+  // lanes can show a row or two. Grow it to fit the rows, up to a cap; past that the
+  // list scrolls.
+  const fit = Math.min(24 + list.scrollHeight, 560);
+  frontier.style.height = Math.max(laneY(lanes) + 8, fit) + "px";
 }
 
 const tipEl = document.getElementById("tip");

@@ -155,3 +155,37 @@ def test_timeline_tags_a_cleared_session_and_explains_the_glyph():
         build_session_graph([_burst("solo0000", "2026-07-01T09:00:00Z", "2026-07-01T10:00:00Z")]), c
     )
     assert "↺" not in _out(c)
+
+
+def test_frontier_view_recent_and_by_project():
+    from datetime import datetime, timezone
+
+    from claude_graph.render import render_frontier
+    from claude_graph.timeline import frontier
+
+    recs = [
+        _burst("aaaa1111", "2026-07-01T09:00:00Z", "2026-07-01T10:00:00Z", repos=["/r/alpha"]),
+        _burst(
+            "cccc3333",
+            "2026-07-01T11:00:00Z",
+            "2026-07-01T12:00:00Z",
+            origin="aaaa1111",
+            repos=["/r/alpha"],
+            first_user="fix the parser",
+        ),
+        _burst("bbbb2222", "2026-07-01T09:00:00Z", "2026-07-01T11:30:00Z", repos=["/r/beta"]),
+    ]
+    g = build_session_graph(recs)
+    now = datetime(2026, 7, 1, 12, 30, tzinfo=timezone.utc)
+    c = _console()
+    render_frontier(g, frontier(recs), c, now=now)
+    out = _out(c)
+    assert "frontier · 2 threads · 2 projects" in out
+    assert out.index("cccc3333") < out.index("bbbb2222")
+    assert "aaaa1111" not in out  # stood for by its /clear child
+    assert "30m ago" in out and "↺2" in out and '"fix the parser"' in out
+
+    c = _console()
+    render_frontier(g, frontier(recs), c, by="project", now=now)
+    out = _out(c)
+    assert out.index("── alpha · 1 · 30m ago") < out.index("── beta · 1 · 1h ago")
