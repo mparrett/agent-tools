@@ -13,7 +13,10 @@ and its pages count as same-origin with this server.
 """
 
 import contextlib
+import hashlib
+import html as htmllib
 import json
+import re
 import secrets
 import signal
 import sys
@@ -51,6 +54,11 @@ class Builder:
         # Recent builds' slides by version, so a stream can diff against the build
         # its page was rendered from (or the last it saw, after a reconnect).
         self._history: dict = {}
+        # Chip bodies kept off the page (render_html._lazy), by content hash, with the
+        # keys each recent build used, so a page from an older build can still fill.
+        self._bodies: dict = {}
+        self._body_keys: dict = {}
+        self._text: dict = {}  # key -> the body's lowercased text, for find
         self.error = None
 
     def stamp(self):
@@ -70,7 +78,8 @@ class Builder:
                 if key == self._key:
                     return self._built
                 deck = self.build_deck()
-                slides, session = render_parts(deck, self.img)
+                keys = set()
+                slides, session = render_parts(deck, self.img, self._stasher(keys))
             except Exception as e:
                 if self._built is None:
                     raise
@@ -86,9 +95,49 @@ class Builder:
             version = f"{key[0]}-{key[1]}"
             self._key, self._built = key, (version, deck, slides, session)
             self._history[version] = slides
+            self._body_keys[version] = keys
             while len(self._history) > HISTORY:
                 self._history.pop(next(iter(self._history)))
+            while len(self._body_keys) > HISTORY:
+                self._body_keys.pop(next(iter(self._body_keys)))
+            live = set().union(*self._body_keys.values())
+            for k in [k for k in self._bodies if k not in live]:
+                del self._bodies[k]
+                self._text.pop(k, None)
             return self._built
+
+    def _stasher(self, keys):
+        def stash(body_html):
+            key = hashlib.sha1(body_html.encode()).hexdigest()[:16]
+            self._bodies[key] = body_html
+            keys.add(key)
+            return key
+
+        return stash
+
+    def stash(self, body_html):
+        """For a page rendered from the current build: the same bodies, so the same
+        keys, already stored."""
+        with self._lock:
+            key = hashlib.sha1(body_html.encode()).hexdigest()[:16]
+            self._bodies.setdefault(key, body_html)
+            return key
+
+    def body(self, key):
+        with self._lock:
+            return self._bodies.get(key)
+
+    def find(self, query):
+        """Keys of the kept-back bodies whose text contains `query` (lowercased)."""
+        with self._lock:
+            out = []
+            for k, h in self._bodies.items():
+                t = self._text.get(k)
+                if t is None:
+                    t = self._text[k] = htmllib.unescape(re.sub(r"<[^>]+>", "", h)).lower()
+                if query in t:
+                    out.append(k)
+            return out
 
     def slides_at(self, version):
         """A recent build's slides, or None once it has aged out."""
@@ -160,6 +209,11 @@ def make_handler(
                 return self._page()
             if url.path.startswith("/img/"):
                 return self._image(url.path)
+            if url.path.startswith("/body/"):
+                return self._body(url.path[len("/body/") :])
+            if url.path == "/find":
+                q = parse_qs(url.query).get("q", [""])[0].lower()
+                return self._json(200, {"keys": builder.find(q) if q else []})
             if url.path == "/events":
                 # EventSource reconnects to the same URL, so `v` is the page's first
                 # build; Last-Event-ID is the last one this browser applied.
@@ -230,6 +284,7 @@ def make_handler(
                 live_send=f"send?t={token}" if sender else None,
                 reply_note=reply_note,
                 img=builder.img,
+                lazy=builder.stash,
             ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -237,6 +292,23 @@ def make_handler(
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _body(self, key):
+            got = builder.body(key)
+            if got is None:
+                return self._deny(404, "no such chip body\n")
+            data = got.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            # Keyed by a hash of its content, so a key always means the same bytes.
+            self.send_header("Cache-Control", "private, max-age=86400, immutable")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         def _image(self, path):
             _, _, tool_id, n = (path.split("/") + [""])[:4]
