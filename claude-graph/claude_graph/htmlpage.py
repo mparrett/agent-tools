@@ -1019,7 +1019,7 @@ const wakeCount = s => Object.values(s.wakes || {}).reduce((a, b) => a + b, 0);
 const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e3) + "k";
 function wakeLine(s) {
   const parts = Object.entries(s.wakes || {}).sort((p, q) => q[1] - p[1]).map(([k, v]) => v + " " + k);
-  return wakeCount(s) + " automated wakes (" + parts.join(", ") + ")" + (s.wake_tokens ? " · ~" + fmtTok(s.wake_tokens) + " context tokens read" : "");
+  return wakeCount(s) + " automated wake" + (wakeCount(s) === 1 ? "" : "s") + " (" + parts.join(", ") + ")" + (s.wake_tokens ? " · ~" + fmtTok(s.wake_tokens) + " context tokens read" : "");
 }
 function tip(ev, s) {
   if (!ev) { tipEl.style.display = "none"; return; }

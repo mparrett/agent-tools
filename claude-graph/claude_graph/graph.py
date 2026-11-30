@@ -417,7 +417,7 @@ def load_session_record(path) -> "SessionRecord | None":
         if c and c not in seen_cwd:
             seen_cwd.add(c)
             raw_cwds.append(c)
-    auto_ts, wakes, wake_tokens = classify_wakes(entries)
+    auto_runs, wakes, wake_tokens = classify_wakes(entries)
     for c in raw_cwds:
         root = sessions.canonical_repo_root(c)
         if root and root not in seen:
@@ -449,7 +449,7 @@ def load_session_record(path) -> "SessionRecord | None":
         # `/clear` keeps the pane and starts a new transcript that names the root
         # session on every record; the timeline draws the chain as one lane.
         origin=getattr(meta, "origin_session_id", "") or "",
-        auto_segments=activity_segments(auto_ts),
+        auto_segments=[seg for r in auto_runs for seg in activity_segments(r)],
         wakes=wakes,
         wake_tokens=wake_tokens,
     )

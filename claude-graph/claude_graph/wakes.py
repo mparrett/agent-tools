@@ -91,32 +91,43 @@ def _is_resume_hook(entry):
 
 
 def classify(entries):
-    """Walk a transcript's records in order. Returns (auto_timestamps, wakes, tokens):
-    the timestamps of every record inside an automated turn, the count of automated
-    turns by label, and the context tokens the first API call of each one read."""
+    """Walk a transcript's records in order. Returns (auto_runs, wakes, tokens): the
+    timestamps inside automated turns, as one list per unbroken run (a run ends where
+    a person starts a turn, so bursts built from it never span human work), the count
+    of automated turns by label, and the context tokens the first API call of each one
+    read."""
     current = None
-    auto_ts, wakes, tokens = [], {}, 0
+    runs, run = [], []
+    wakes, tokens = {}, 0
     awaiting_usage = False
-    # A resume counts as a wake only if no person takes the session up before the
-    # next turn starts: resuming to type into it is not automated.
-    pending_resume = False
+    # A resume's own records wait here until the next turn says what they were: typed
+    # into, they were a person's; followed by an automated turn, they belong to that
+    # wake (counted once, as that turn); followed by nothing, the resume is the wake.
+    resume_ts = None
+
+    def close_run():
+        nonlocal run
+        if run:
+            runs.append(run)
+            run = []
+
     for e in entries:
+        ts = e.get("timestamp")
         starter = turn_starter(e)
         if starter is not None:
-            if pending_resume and starter != HUMAN:
-                wakes[RESUME] = wakes.get(RESUME, 0) + 1
-            pending_resume = False
-            current = starter
-            if starter != HUMAN:
+            if starter == HUMAN:
+                close_run()
+                awaiting_usage = False
+            else:
+                run.extend(resume_ts or [])
                 wakes[starter] = wakes.get(starter, 0) + 1
                 awaiting_usage = True
-            else:
-                awaiting_usage = False
+            resume_ts = None
+            current = starter
         elif _is_resume_hook(e):
-            # A resume writes hook output before anyone types; until a turn starts,
-            # that activity is the resume's, not a person's.
+            close_run()
             current = RESUME
-            pending_resume = True
+            resume_ts = []
         if awaiting_usage and e.get("type") == "assistant":
             usage = (e.get("message") or {}).get("usage") or {}
             if usage:
@@ -126,9 +137,14 @@ def classify(entries):
                     + usage.get("cache_creation_input_tokens", 0)
                 )
                 awaiting_usage = False
-        ts = e.get("timestamp")
-        if ts and current not in (None, HUMAN):
-            auto_ts.append(ts)
-    if pending_resume:
+        if not ts:
+            continue
+        if current == RESUME:
+            resume_ts.append(ts)
+        elif current not in (None, HUMAN):
+            run.append(ts)
+    if resume_ts:
+        run.extend(resume_ts)
         wakes[RESUME] = wakes.get(RESUME, 0) + 1
-    return auto_ts, wakes, tokens
+    close_run()
+    return runs, wakes, tokens

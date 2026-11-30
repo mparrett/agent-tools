@@ -71,15 +71,33 @@ def test_a_wake_marks_its_whole_turn_and_counts_its_context():
         assistant("2026-11-28T10:00:09Z", read=200_000),
         assistant("2026-11-28T10:00:20Z", read=200_000),
     ]
-    auto_ts, wakes, tokens = classify(entries)
+    runs, wakes, tokens = classify(entries)
     assert wakes == {"task": 1}
     assert tokens == 200_005  # only the wake's first API call
-    assert auto_ts == [
+    assert runs[0] == [
         "2026-11-28T10:00:00Z",
         "2026-11-28T10:00:00Z",
         "2026-11-28T10:00:09Z",
         "2026-11-28T10:00:20Z",
     ]
+    assert len(runs) == 1
+
+
+def test_human_turns_split_automated_runs():
+    # /loop every 20 min with a person typing between: the automated timestamps are
+    # never 30 min apart, so one list would make one burst over the human turns.
+    loop = lambda ts: user("/loop", isMeta=True, turnOrigin="scheduled", timestamp=ts)  # noqa: E731
+    human = lambda ts: user("hi", origin={"kind": "human"}, timestamp=ts)  # noqa: E731
+    entries = [
+        loop("2026-11-28T09:00:00Z"),
+        human("2026-11-28T09:10:00Z"),
+        loop("2026-11-28T09:20:00Z"),
+        human("2026-11-28T09:30:00Z"),
+        loop("2026-11-28T09:40:00Z"),
+    ]
+    runs, wakes, _ = classify(entries)
+    assert wakes == {"scheduled": 3}
+    assert runs == [["2026-11-28T09:00:00Z"], ["2026-11-28T09:20:00Z"], ["2026-11-28T09:40:00Z"]]
 
 
 def resume(ts):
@@ -95,9 +113,9 @@ def resume(ts):
 
 
 def test_a_resume_nobody_types_into_is_a_wake():
-    auto_ts, wakes, _ = classify([resume("2026-11-29T23:30:41Z")])
+    runs, wakes, _ = classify([resume("2026-11-29T23:30:41Z")])
     assert wakes == {"resume": 1}
-    assert auto_ts == ["2026-11-29T23:30:41Z"]
+    assert runs == [["2026-11-29T23:30:41Z"]]
 
 
 def test_resuming_to_type_is_not_a_wake():
@@ -105,5 +123,20 @@ def test_resuming_to_type_is_not_a_wake():
         resume("2026-11-29T08:00:00Z"),
         user("hi", origin={"kind": "human"}, timestamp="2026-11-29T08:00:30Z"),
     ]
-    _, wakes, _ = classify(entries)
+    runs, wakes, _ = classify(entries)
     assert wakes == {}
+    assert runs == []  # the resume's own records were a person's, so no stripe
+
+
+def test_a_resume_then_an_automated_turn_is_one_wake():
+    entries = [
+        resume("2026-11-29T08:00:00Z"),
+        user(
+            "<task-notification>",
+            origin={"kind": "task-notification"},
+            timestamp="2026-11-29T08:00:05Z",
+        ),
+    ]
+    runs, wakes, _ = classify(entries)
+    assert wakes == {"task": 1}
+    assert runs == [["2026-11-29T08:00:00Z", "2026-11-29T08:00:05Z"]]
