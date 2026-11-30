@@ -140,3 +140,10 @@ def test_a_resume_then_an_automated_turn_is_one_wake():
     runs, wakes, _ = classify(entries)
     assert wakes == {"task": 1}
     assert runs == [["2026-11-29T08:00:00Z", "2026-11-29T08:00:05Z"]]
+
+
+def test_fieldless_peer_and_task_rows_are_recognised_by_their_text():
+    # Transcripts older than the origin fields still say what these are.
+    peer = user("Another Claude session sent a message: <cross-session-message …")
+    assert turn_starter(peer) == "peer"
+    assert turn_starter(user("<task-notification> <task-id>b1</task-id>")) == "task"

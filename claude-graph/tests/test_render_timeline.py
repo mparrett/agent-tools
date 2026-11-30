@@ -45,7 +45,7 @@ def test_timeline_rows_day_separators_and_legend():
     assert out.index("bbbb2222") < out.index("aaaa1111")  # newest first
     assert out.count("── ") == 2  # one separator per distinct day
     assert '"fix the login flow"' in out
-    assert "● last active" in out  # legend
+    assert "◆ on the frontier" in out  # legend
     assert "2 sessions" in out
 
 
@@ -60,9 +60,9 @@ def test_timeline_concurrent_sessions_get_parallel_lanes():
     render_timeline(g, c)
     # conflicting sessions occupy different columns, and the one still running
     # at the other's anchor moment draws its bar there
-    dot_rows = [ln for ln in _out(c).splitlines() if "●" in ln and "last active" not in ln]
+    dot_rows = [ln for ln in _out(c).splitlines() if "◆" in ln and "on the frontier" not in ln]
     assert len(dot_rows) == 2
-    assert dot_rows[0].index("●") != dot_rows[1].index("●")
+    assert dot_rows[0].index("◆") != dot_rows[1].index("◆")
     assert any("│" in ln for ln in dot_rows)
 
 
@@ -83,9 +83,9 @@ def test_ten_concurrent_sessions_get_ten_distinct_columns():
     )
     c = _console()
     render_timeline(g, c)
-    dot_rows = [ln for ln in _out(c).splitlines() if "●" in ln and "last active" not in ln]
+    dot_rows = [ln for ln in _out(c).splitlines() if "◆" in ln and "on the frontier" not in ln]
     assert len(dot_rows) == 10
-    assert len({ln.index("●") for ln in dot_rows}) == 10
+    assert len({ln.index("◆") for ln in dot_rows}) == 10
 
 
 def test_timeline_multiday_session_tagged_since():
@@ -209,7 +209,7 @@ def test_timeline_keeps_a_one_column_left_margin():
     lines = [ln for ln in _out(c).splitlines() if ln.strip()]
     # One session, one lane: every line's second character is already content.
     assert lines and all(ln[0] == " " and ln[1] != " " for ln in lines), lines
-    assert any(ln.startswith(" ●") for ln in lines)
+    assert any(ln.startswith(" ◆") for ln in lines)
     assert any(ln.startswith(" ── ") for ln in lines)
 
 
@@ -217,3 +217,49 @@ def test_empty_timeline_message_keeps_the_margin():
     c = _console()
     render_timeline(build_session_graph([]), c)
     assert _out(c).startswith(" no sessions")
+
+
+def test_a_cleared_predecessor_is_hollow_and_its_successor_filled():
+    # One pane: aaaa1111 was /cleared into bbbb2222, so only bbbb2222 is on the frontier.
+    g = build_session_graph(
+        [
+            _burst("aaaa1111", "2026-07-01T09:00:00Z", "2026-07-01T09:30:00Z", repos=["/x/webapp"]),
+            _burst(
+                "bbbb2222",
+                "2026-07-01T10:00:00Z",
+                "2026-07-01T10:30:00Z",
+                repos=["/x/webapp"],
+                origin="aaaa1111",
+            ),
+        ]
+    )
+    c = _console()
+    render_timeline(g, c)
+    rows = {
+        ln.split()[1]: ln.split()[0] for ln in _out(c).splitlines() if "1111" in ln or "2222" in ln
+    }
+    assert rows["aaaa1111"] == "◇" and rows["bbbb2222"] == "◆"
+
+
+def test_turns_split_when_some_were_automated():
+    g = build_session_graph(
+        [
+            _burst(
+                "aaaa1111",
+                "2026-07-01T09:00:00Z",
+                "2026-07-01T10:00:00Z",
+                turns=317,
+                human_turns=47,
+            ),
+            _burst(
+                "bbbb2222", "2026-07-02T09:00:00Z", "2026-07-02T10:00:00Z", turns=5, human_turns=5
+            ),
+            _burst("cccc3333", "2026-07-03T09:00:00Z", "2026-07-03T10:00:00Z", turns=4),
+        ]
+    )
+    c = _console()
+    render_timeline(g, c)
+    out = _out(c)
+    assert "47t +270 auto" in out
+    assert "  5t" in out and "5t +" not in out
+    assert "  4t" in out  # no human_turns recorded: the total alone
