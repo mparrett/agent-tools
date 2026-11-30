@@ -170,6 +170,11 @@ g.pill text { fill: var(--fg); font-size: 10px; }
 svg text { fill: var(--muted); font-size: 11px; }
 .grid { stroke: var(--rule); }
 .span { stroke: var(--span); stroke-width: 2; }
+/* idle: collapse squeezes a stretch with no activity into a narrow hatched band. */
+.gap rect { fill: url(#gaphatch); stroke: var(--rule); }
+.gap text { font-size: 10px; text-anchor: middle; }
+.gaphatch line { stroke: var(--rule); stroke-width: 2; }
+.nowline { stroke: var(--sel); stroke-width: 1; stroke-dasharray: 2 3; }
 .seg { cursor: pointer; }
 .lineage { stroke: var(--muted); stroke-dasharray: 3 3; fill: none; }
 .edge { stroke: var(--sel); stroke-width: 1.5; fill: none; opacity: .8; }
@@ -234,6 +239,14 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <span class="seg-toggle" id="links">
     <button data-links="selection" title="arcs for the selected session only">selection</button><button data-links="cross" title="every link between sessions in different projects">cross-project</button><button data-links="all" title="every link">all</button>
   </span>
+  <span class="meta">idle:</span>
+  <span class="seg-toggle" id="idle">
+    <button data-idle="show" title="draw idle hours at full width">show</button><button data-idle="collapse" title="squeeze each stretch of 3h or more with no activity into a narrow band">collapse</button>
+  </span>
+  <span class="meta">ends:</span>
+  <span class="seg-toggle" id="ends">
+    <button data-ends="last" title="the axis stops at the latest activity">last activity</button><button data-ends="now" title="the axis runs to now, so a quiet spell since the last activity shows">now</button>
+  </span>
   <span class="zoom">
     <span class="meta">zoom:</span>
     <button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button>
@@ -266,10 +279,12 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <h3>Ids, zoom, filters</h3>
   <ul>
     <li>Id pills (<code>c8…</code>): click to expand and copy the full session id.</li>
+    <li><b>idle: collapse</b> squeezes every stretch of 3 hours or more in which no shown session was active into a narrow hatched band labelled with its length; hover the band for its dates. <b>idle: show</b> draws time at full width.</li>
+    <li><b>ends: now</b> runs the axis to the moment you opened the page, so days without activity since the last session still show; <b>last activity</b> stops at the newest work. The page holds activity only up to when it was generated.</li>
     <li>Zoom: <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align and links settings are remembered in this browser.</p>
+  <p class="meta">The theme, frontier mode, align, links, idle and ends settings are remembered in this browser.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -377,7 +392,8 @@ const ws = t(doc.window_start);
 let lo = Infinity, hi = -Infinity;
 for (const s of dated) for (const [a, b] of s.segs) { if (a < lo) lo = a; if (b > hi) hi = b; }
 const anyDated = hi > -Infinity;
-const t1 = anyDated ? hi : Date.now();
+// t1 moves with the ends toggle (see setAxis); t0 is fixed by the data.
+let t1 = anyDated ? hi : Date.now();
 let t0 = anyDated ? lo : t1 - 864e5;
 if (!isNaN(ws) && ws > t0 && ws < t1) t0 = ws;
 // Everything drawn uses only in-window activity, clipped at t0, so arcs, lineage hops
@@ -388,7 +404,41 @@ const shown = sessions.filter(s => s.vis.length);
 const shownIds = new Set(shown.map(s => s.id));
 let lanes = 1;
 for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
-let pxPerHour = Math.max(6, Math.min(80, (window.innerWidth - LEFT - RIGHT) / Math.max(1, (t1 - t0) / 36e5)));
+
+// idle / ends settings. A gap is a stretch of IDLE_MIN or more in which no shown
+// session has activity; collapsed, it takes GAP_PX on screen at any zoom, so it stays
+// visible as a break rather than shrinking to nothing when zoomed out.
+const IDLE_MIN = 3 * 36e5, GAP_PX = 30;
+const IDLE_KEY = "claude-graph-idle", ENDS_KEY = "claude-graph-ends";
+let idleMode = "show", endsMode = "last";
+try {
+  if (localStorage.getItem(IDLE_KEY) === "collapse") idleMode = "collapse";
+  if (localStorage.getItem(ENDS_KEY) === "now") endsMode = "now";
+} catch (e) { /* storage blocked */ }
+let gaps = [];      // [[a, b]] in ms, sorted, disjoint
+let gapCut = [];    // gapCut[i]: ms removed by gaps before gap i
+let pxPerHour = 6;
+let zoomed = false;  // once the user zooms, a toggle keeps their scale instead of refitting
+function setAxis() {
+  t1 = !anyDated ? Date.now() : endsMode === "now" ? Math.max(hi, Date.now()) : hi;
+  gaps = []; gapCut = [];
+  if (idleMode === "collapse" && anyDated) {
+    const all = [];
+    for (const s of shown) for (const v of s.vis) all.push(v);
+    all.sort((p, q) => p[0] - q[0]);
+    let end = t0;
+    for (const [a, b] of all) { if (a - end >= IDLE_MIN) gaps.push([end, a]); if (b > end) end = b; }
+    if (t1 - end >= IDLE_MIN) gaps.push([end, t1]);
+    let cut = 0;
+    for (const [a, b] of gaps) { gapCut.push(cut); cut += b - a; }
+  }
+  // Fit the shown time to the window: a collapsed week of nights is mostly gone.
+  if (zoomed) return;
+  const kept = (t1 - t0) - gaps.reduce((acc, [a, b]) => acc + b - a, 0);
+  const room = Math.max(200, window.innerWidth - LEFT - RIGHT - gaps.length * GAP_PX);
+  pxPerHour = Math.max(6, Math.min(80, room / Math.max(1, kept / 36e5)));
+}
+setAxis();
 let selected = null;
 // links: which artifact links the chart draws without a selection. See the guide.
 const LINKS_KEY = "claude-graph-links";
@@ -400,10 +450,13 @@ try {
 
 const summary = document.getElementById("summary");
 const pk = doc.peak_concurrency || {};
+function drawSummary() {
 summary.textContent = [
   // The start is the window's own boundary; the end is the latest activity, which
   // moves, so it carries a clock time.
-  anyDated ? fmtDay(t0) + " → " + fmtDay(t1) + " " + fmtClock(t1) : "no shown activity",
+  !anyDated ? "no shown activity"
+    : endsMode === "now" ? fmtDay(t0) + " → now (last activity " + fmtDay(hi) + " " + fmtClock(hi) + ")"
+    : fmtDay(t0) + " → " + fmtDay(t1) + " " + fmtClock(t1),
   sessions.length + " sessions" + (doc.window_total && doc.window_total > sessions.length ? " (of " + doc.window_total + " in window)" : ""),
   projects.length + " projects",
   pk.count ? "peak " + pk.count + " active" + (pk.at ? " (" + fmtTime(t(pk.at)) + ")" : "") : null,
@@ -412,6 +465,8 @@ summary.textContent = [
   doc.query ? "file ~ " + doc.query : null,
 ].filter(Boolean).join(" · ");
 if (anyDated) summary.title = "from " + fmtTime(t0) + " to " + fmtTime(t1);
+}
+drawSummary();
 
 // The legend doubles as the project filter: each chip toggles its project, and with
 // none chosen every project shows. Chips rather than <select multiple>, which needs
@@ -469,7 +524,29 @@ function matches(s) {
 }
 
 const svg = document.getElementById("chart");
-const x = ms => LEFT + (ms - t0) / 36e5 * pxPerHour;
+// Linear in time, except across a collapsed gap, which maps onto GAP_PX; a span line
+// crossing one is interpolated through it. Binary search: x runs per mark per redraw.
+function x(ms) {
+  let lo = 0, hi = gaps.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (gaps[m][0] < ms) lo = m + 1; else hi = m; }
+  if (lo === 0) return LEFT + (ms - t0) / 36e5 * pxPerHour;
+  const i = lo - 1, [a, b] = gaps[i];
+  const xa = LEFT + (a - t0 - gapCut[i]) / 36e5 * pxPerHour + i * GAP_PX;
+  if (ms <= b) return xa + (ms - a) / (b - a) * GAP_PX;
+  return xa + GAP_PX + (ms - b) / 36e5 * pxPerHour;
+}
+// The inverse, for zoom to keep the moment under the cursor in place.
+function msAt(px) {
+  let base = t0, from = LEFT;
+  for (const [a, b] of gaps) {
+    const xa = x(a);
+    if (px < xa) break;
+    if (px <= xa + GAP_PX) return a + (px - xa) / GAP_PX * (b - a);
+    base = b; from = xa + GAP_PX;
+  }
+  return base + (px - from) / pxPerHour * 36e5;
+}
+const inGap = ms => gaps.some(([a, b]) => ms > a && ms < b);
 const laneY = lane => TOP + lane * LANE_H;
 
 function drawChart() {
@@ -481,17 +558,58 @@ function drawChart() {
   // Gridlines: every local midnight, plus 6-hour ticks once there's room to read them.
   // Ticks advance by calendar fields, not by fixed milliseconds, so a DST change in
   // the window doesn't slide every later midnight to 23:00.
+  // Ticks inside a collapsed gap are dropped. A gap swallows midnights, so the day
+  // it ends on is labelled at its right edge; labels that would overprint an earlier
+  // one are skipped (their gridline still draws).
   const g = el("svg:g");
+  const labels = [];
   const step = pxPerHour * 6 >= 48 ? 6 : 24;
   const d = new Date(t0); d.setHours(0, 0, 0, 0);
   for (; d.getTime() <= t1; step === 24 ? d.setDate(d.getDate() + 1) : d.setHours(d.getHours() + step)) {
     const ms = d.getTime();
-    if (ms < t0) continue;
+    if (ms < t0 || inGap(ms)) continue;
     const isDay = d.getHours() === 0;
     const xx = x(ms);
     g.append(el("svg:line", {x1: xx, x2: xx, y1: 14, y2: height, class: "grid", "stroke-width": isDay ? 1 : .5}));
-    const label = isDay ? fmtDay(ms) : String(new Date(ms).getHours()).padStart(2, "0") + ":00";
-    g.append(el("svg:text", {x: xx + 3, y: 12}, label));
+    labels.push([xx + 3, isDay ? fmtDay(ms) : String(new Date(ms).getHours()).padStart(2, "0") + ":00"]);
+  }
+  if (gaps.length) {
+    const defs = el("svg:defs");
+    const pat = el("svg:pattern", {id: "gaphatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)", class: "gaphatch"});
+    pat.append(el("svg:line", {x1: 0, y1: 0, x2: 0, y2: 6}));
+    defs.append(pat);
+    svg.append(defs);
+  }
+  // Band labels round to whole hours to fit GAP_PX; the tooltip has the exact span.
+  // Two gaps split by a brief blip sit side by side, so a label that would overprint
+  // the previous one is left off.
+  let gapFree = -Infinity;
+  for (const [a, b] of gaps) {
+    const xa = x(a);
+    const band = el("svg:g", {class: "gap"});
+    const h = Math.round((b - a) / 36e5), lbl = h < 24 ? h + "h" : Math.floor(h / 24) + "d" + (h % 24 ? h % 24 + "h" : "");
+    // The stretch after the newest activity, under ends: now, may be work the page was
+    // generated too early to hold, so it isn't called idle.
+    const tail = b === t1 && endsMode === "now";
+    band.append(el("svg:title", {}, tail
+      ? "no activity in this page for " + fmtDur(b - a) + ": " + fmtTime(a) + " → now (the page holds activity up to when it was generated)"
+      : "idle " + fmtDur(b - a) + ": " + fmtTime(a) + " → " + fmtTime(b)),
+      el("svg:rect", {x: xa, y: 16, width: GAP_PX, height: height - 16}));
+    if (xa >= gapFree) { band.append(el("svg:text", {x: xa + GAP_PX / 2, y: 26}, lbl)); gapFree = xa + GAP_PX / 2 + lbl.length * 3.2 + 4; }
+    g.append(band);
+    if (new Date(a).toDateString() !== new Date(b).toDateString()) labels.push([xa + GAP_PX + 3, fmtDay(b)]);
+  }
+  if (endsMode === "now" && anyDated) {
+    const xn = x(t1);
+    g.append(el("svg:line", {x1: xn, x2: xn, y1: 14, y2: height, class: "nowline"}));
+    labels.push([xn + 3, "now"]);
+  }
+  labels.sort((p, q) => p[0] - q[0]);
+  let free = -Infinity;
+  for (const [lx, text] of labels) {
+    if (lx < free) continue;
+    g.append(el("svg:text", {x: lx, y: 12}, text));
+    free = lx + text.length * 6.2 + 6;
   }
   svg.append(g);
 
@@ -943,10 +1061,11 @@ function zoom(f, at) {
   if (at === undefined) at = wrap.clientWidth / 2;
   // The svg sits right-aligned when narrower than the wrap, so measure from its edge.
   const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
-  const hours = (at - edge() - LEFT) / pxPerHour;
+  const ms = msAt(at - edge());
   pxPerHour = Math.max(2, Math.min(400, pxPerHour * f));
+  zoomed = true;
   drawChart();
-  wrap.scrollLeft += edge() + LEFT + hours * pxPerHour - at;
+  wrap.scrollLeft += edge() + x(ms) - at;
 }
 document.getElementById("zin").addEventListener("click", () => zoom(1.5));
 document.getElementById("help").addEventListener("click", () => document.getElementById("guide").showModal());
@@ -965,6 +1084,27 @@ for (const b of document.querySelectorAll("#links button")) {
   });
 }
 paintLinks();
+function paintAxis() {
+  for (const b of document.querySelectorAll("#idle button")) b.setAttribute("aria-pressed", String(b.dataset.idle === idleMode));
+  for (const b of document.querySelectorAll("#ends button")) b.setAttribute("aria-pressed", String(b.dataset.ends === endsMode));
+}
+function axisToggle(sel, key, apply) {
+  for (const b of document.querySelectorAll(sel)) {
+    b.addEventListener("click", () => {
+      // Keep the moment at the middle of the view in place, as zoom does.
+      const wrap = document.getElementById("chartwrap"), at = wrap.clientWidth / 2;
+      const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
+      const ms = msAt(at - edge());
+      const v = apply(b);
+      try { localStorage.setItem(key, v); } catch (e) { /* storage blocked */ }
+      setAxis(); paintAxis(); drawSummary(); drawChart();
+      wrap.scrollLeft += edge() + x(Math.min(ms, t1)) - at;
+    });
+  }
+}
+axisToggle("#idle button", IDLE_KEY, b => (idleMode = b.dataset.idle));
+axisToggle("#ends button", ENDS_KEY, b => (endsMode = b.dataset.ends));
+paintAxis();
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
 // ⌘/Ctrl + wheel, and trackpad pinch (which Chrome and Firefox deliver as a wheel
 // event with ctrlKey set). A plain wheel still scrolls: taking it would trap the
