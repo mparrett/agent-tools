@@ -201,6 +201,17 @@ examples:
   claude-ls resume <id>                        then pick one back up"""
 
 
+AGENTS_CHECK_GUIDE = """\
+Checks only live sessions (`claude agents` without --all). Each finding names
+what to do: keep one twin and stop the other, rename a stale session or move the
+new work to a fresh one, and finish, hand off or stop an idle ticket holder.
+
+examples:
+  claude-ls agents check                   at the start of the day, and at check-ins
+  claude-ls agents check --idle-hours 4    a longer idle allowance
+  claude-ls agents check --json            for a script"""
+
+
 MODE_OVERVIEW = """\
 common:  info <id> · search <text> · last · resume <id>
 
@@ -804,7 +815,7 @@ def parse_args():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     _agents_options(agents_parser)
-    agents_sub = agents_parser.add_subparsers(dest="agents_cmd", metavar="{search}")
+    agents_sub = agents_parser.add_subparsers(dest="agents_cmd", metavar="{search,check}")
     agents_search = agents_sub.add_parser(
         "search",
         help="Only agents whose id, repo, worktree, branch, name, topic, last ask, gist or "
@@ -824,6 +835,30 @@ def parse_args():
     # Suppressed defaults: a flag given before `search` (`agents --state done search
     # x`) is parsed by `agents`, and a default here would overwrite it.
     _agents_options(agents_search, suppress=True)
+    agents_check = agents_sub.add_parser(
+        "check",
+        help="Live sessions that need tidying: twins sharing one history, sessions "
+        "named for a past day that got a prompt today, and idle sessions holding a ticket",
+        description="Live sessions that need tidying. Twins: two live sessions whose "
+        "transcripts share messages (a fork or a second resume), so both can act on the "
+        "same work. Stale names: a session whose name carries an earlier date and that "
+        "you prompted today. Idle ticket holders: a session with a ticket key (ABC-123) in "
+        "its name, branch, worktree or topic and no message from you for --idle-hours.",
+        epilog=AGENTS_CHECK_GUIDE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    agents_check.add_argument(
+        "--idle-hours",
+        type=float,
+        default=2.0,
+        help="Idle time before a session holding a ticket is reported (default: 2)",
+    )
+    agents_check.add_argument(
+        "--project", "-p", default=argparse.SUPPRESS, help="Only agents in this repo or directory"
+    )
+    agents_check.add_argument(
+        "--json", action="store_true", default=argparse.SUPPRESS, help="Output findings as JSON"
+    )
 
     # Resume mode (cd to the session's dir and hand off to `claude -r`)
     resume_parser = subparsers.add_parser(
@@ -8502,6 +8537,171 @@ def agents_mode(args, console: Optional[Console]):
 _ANSI = {"red": "38;5;196", "yellow": "38;5;214", "white": "1;38;5;231"}
 
 
+# ABC-123, in any case (branches are often lowercase). Not when another -digit
+# follows: that is a date, as in "retro-2026-11-25".
+_TICKET_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2,10}-\d{1,6}(?![\d]|-\d)")
+# YYYY-MM-DD, or MM-DD with the year implied, not inside a longer number.
+_NAME_DATE_RE = re.compile(r"(?<!\d)(?:(\d{4})-)?(\d{2})-(\d{2})(?!\d)")
+
+
+def _message_uuids(transcript: str) -> Set[str]:
+    """The uuids of a transcript's user and assistant messages. A fork or a second
+    resume copies the history it started from, uuids included, so two sessions
+    sharing one are twins."""
+    out: Set[str] = set()
+    try:
+        with open_transcript(transcript, errors="replace") as fh:
+            for line in fh:
+                if '"uuid"' not in line:
+                    continue
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if (
+                    isinstance(e, dict)
+                    and e.get("type") in ("user", "assistant")
+                    and isinstance(e.get("uuid"), str)
+                ):
+                    out.add(e["uuid"])
+    except OSError:
+        pass
+    return out
+
+
+def _name_date(name: str, today) -> Optional[Any]:
+    """The first date a session name carries, or None. MM-DD takes the latest year
+    that doesn't put it after today."""
+    for m in _NAME_DATE_RE.finditer(name):
+        year = int(m.group(1)) if m.group(1) else today.year
+        try:
+            d = today.replace(year=year, month=int(m.group(2)), day=int(m.group(3)))
+        except ValueError:
+            continue
+        if not m.group(1) and d > today:
+            d = d.replace(year=year - 1)
+        return d
+    return None
+
+
+def _agent_findings(
+    rows: List[AgentRow], uuids: Dict[str, Set[str]], now: datetime, idle_min: float
+) -> List[Dict[str, str]]:
+    """What `agents check` reports, as {check, session_id, name, detail, also}."""
+    findings: List[Dict[str, str]] = []
+    by_id = {r.session_id: r for r in rows}
+
+    ids = [r.session_id for r in rows if uuids.get(r.session_id)]
+    for i, a in enumerate(ids):
+        for b in ids[i + 1 :]:
+            shared = len(uuids[a] & uuids[b])
+            if shared:
+                older, newer = sorted((by_id[a], by_id[b]), key=lambda r: r.started_at)
+                findings.append(
+                    {
+                        "check": "twin",
+                        "session_id": newer.session_id,
+                        "name": newer.name,
+                        "also": older.session_id,
+                        "detail": f"shares {shared} message{'s' if shared != 1 else ''} "
+                        f"with {older.session_id[:8]}" + (f" ({older.name})" if older.name else ""),
+                    }
+                )
+
+    today = now.date()
+    for r in rows:
+        named = _name_date(r.name, today) if r.name else None
+        if named and named < today and r.sent_at:
+            sent = datetime.fromisoformat(r.sent_at)
+            if sent.date() == today:
+                findings.append(
+                    {
+                        "check": "stale-name",
+                        "session_id": r.session_id,
+                        "name": r.name,
+                        "also": "",
+                        "detail": f"named for {named:%m-%d}, prompted today at {sent:%H:%M}",
+                    }
+                )
+
+    for r in rows:
+        # Idle means nobody has messaged it. The transcript's last write won't
+        # do: a finished agent's file still gets written long after its last turn.
+        if r.sent_min is None or r.sent_min < idle_min:
+            continue
+        if _agent_state(r) in ("working", "busy"):
+            continue
+        for label, text in (
+            ("name", r.name),
+            ("branch", r.branch),
+            ("worktree", r.worktree),
+            ("topic", r.topic),
+        ):
+            m = _TICKET_RE.search(text or "")
+            if m:
+                findings.append(
+                    {
+                        "check": "idle-ticket",
+                        "session_id": r.session_id,
+                        "name": r.name,
+                        "also": m.group(0).upper(),
+                        "detail": f"no message from you in {_age(r.sent_min)}; "
+                        f"holds {m.group(0).upper()} ({label})",
+                    }
+                )
+                break
+    return findings
+
+
+def _age(m: int) -> str:
+    return f"{m}m" if m < 60 else f"{m // 60}h" if m < 24 * 60 else f"{m // (24 * 60)}d"
+
+
+_CHECK_HEADINGS = {
+    "twin": "Twins: one history, two live sessions. Keep one, stop the other.",
+    "stale-name": "Named for a past day, prompted today. Rename it, or move new work to a new session.",
+    "idle-ticket": "Holding a ticket, with no message from you lately. Finish, hand off or stop it.",
+}
+
+
+def agents_check_mode(args) -> None:
+    """`agents check`: live sessions that need tidying."""
+    recs = _claude_agents(include_done=False)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        rows = list(pool.map(lambda r: _agent_row(r, args.base_dir), recs))
+    project = getattr(args, "project", None)
+    if project:
+        p = project.lower()
+        rows = [
+            r
+            for r in rows
+            if p in os.path.basename(r.repo.rstrip(os.sep)).lower() or p in r.cwd.lower()
+        ]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        sets = list(
+            pool.map(lambda r: _message_uuids(r.transcript) if r.transcript else set(), rows)
+        )
+    uuids = {r.session_id: s for r, s in zip(rows, sets)}
+    now = datetime.now().astimezone()
+    findings = _agent_findings(rows, uuids, now, args.idle_hours * 60)
+
+    if getattr(args, "json", False):
+        print(json.dumps(findings, indent=2))
+        return
+    print(f"as of {now:%Y-%m-%d %H:%M %Z}; {len(rows)} live agents, {len(findings)} to tidy")
+    if not findings:
+        print("No twins, stale names or idle ticket holders.")
+        return
+    for check, heading in _CHECK_HEADINGS.items():
+        group = [f for f in findings if f["check"] == check]
+        if not group:
+            continue
+        print(f"\n{heading}")
+        for f in group:
+            name = f" {f['name']}" if f["name"] else ""
+            print(f"  {f['session_id'][:8]}{name} — {f['detail']}")
+
+
 def _alert(color: str, message: str, console: Optional[Console]) -> None:
     """Print `⚠ message` to stderr, the glyph in `color` and the message bold white.
     Raw ANSI rather than rich, which would parse `[...]` in paths as markup and
@@ -9558,6 +9758,8 @@ def main():
         activity_mode(args, console)
     elif args.mode == "who":
         who_mode(args, console)
+    elif args.mode == "agents" and getattr(args, "agents_cmd", None) == "check":
+        agents_check_mode(args)
     elif args.mode == "agents":
         agents_mode(args, console)
     elif args.mode == "lineage":

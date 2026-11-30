@@ -4782,3 +4782,124 @@ def test_agent_row_names_the_repo_of_a_removed_worktree(tmp_path):
     }
     row = cl._agent_row(rec, str(tmp_path))
     assert row.repo == "/gone/proj" and row.worktree == "fix-x (gone)"
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("eod-retro-2026-11-25", "2026-11-25"),
+        ("2026-11-16: parser cleanup task", "2026-11-16"),
+        ("daily 11-25", "2026-11-25"),
+        ("12-31 wrap-up", "2025-12-31"),  # MM-DD later than today is last year's
+        ("ABC-123 cache fix", None),
+        ("api-session-router", None),
+        ("13-45 not a date", None),
+    ],
+)
+def test_name_date(name, expected):
+    from datetime import date
+
+    got = cl._name_date(name, date(2026, 11, 30))
+    assert (got.isoformat() if got else None) == expected
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("ABC-123 cache fix", "ABC-123"),
+        ("abc-456-trace-logging", "abc-456"),
+        ("ABC-789-ci-publish", "ABC-789"),
+        ("eod-retro-2026-11-25", None),  # a date, not a ticket
+        ("retry-timeout-metrics", None),
+        ("2026-11-30-e8", None),
+    ],
+)
+def test_ticket_re(text, expected):
+    m = cl._TICKET_RE.search(text)
+    assert (m.group(0) if m else None) == expected
+
+
+def test_message_uuids_reads_user_and_assistant_only(tmp_path):
+    p = tmp_path / "s.jsonl"
+    lines = [
+        {"type": "user", "uuid": "u1"},
+        {"type": "assistant", "uuid": "a1"},
+        {"type": "system", "uuid": "s1"},
+        {"type": "custom-title", "customTitle": "x"},
+    ]
+    p.write_text("\n".join(json.dumps(x) for x in lines) + "\nnot json\n")
+    assert cl._message_uuids(str(p)) == {"u1", "a1"}
+    assert cl._message_uuids(str(tmp_path / "missing.jsonl")) == set()
+
+
+_NOW = datetime(2026, 11, 30, 11, 0, tzinfo=timezone(timedelta(hours=-8)))
+
+
+def test_findings_twin_names_the_newer_session():
+    rows = [
+        _agent(session_id="aaaa1111", name="orig", started_at="2026-11-24T09:00:00-08:00"),
+        _agent(session_id="bbbb2222", name="fork", started_at="2026-11-25T09:00:00-08:00"),
+        _agent(session_id="cccc3333", name="other"),
+    ]
+    uuids = {"aaaa1111": {"u1", "u2"}, "bbbb2222": {"u1", "u2", "u3"}, "cccc3333": {"z"}}
+    found = cl._agent_findings(rows, uuids, _NOW, 120)
+    assert [(f["check"], f["session_id"], f["also"]) for f in found] == [
+        ("twin", "bbbb2222", "aaaa1111")
+    ]
+    assert "shares 2 messages with aaaa1111 (orig)" in found[0]["detail"]
+
+
+def test_findings_stale_name_needs_a_prompt_today():
+    rows = [
+        _agent(session_id="aaaa1111", name="daily-2026-11-25", sent_at="2026-11-30T10:12:00-08:00"),
+        _agent(session_id="bbbb2222", name="daily-2026-11-25", sent_at="2026-11-25T16:00:00-08:00"),
+        _agent(session_id="cccc3333", name="daily-2026-11-30", sent_at="2026-11-30T10:12:00-08:00"),
+    ]
+    found = cl._agent_findings(rows, {}, _NOW, 10**6)
+    assert [f["session_id"] for f in found] == ["aaaa1111"]
+    assert found[0]["detail"] == "named for 11-25, prompted today at 10:12"
+
+
+def test_findings_idle_ticket_uses_your_last_message_and_skips_working():
+    rows = [
+        _agent(session_id="aaaa1111", name="ABC-1 fix", sent_min=300, idle_min=1),
+        _agent(session_id="bbbb2222", name="ABC-2 fix", sent_min=30),
+        _agent(session_id="cccc3333", name="ABC-3 fix", sent_min=300, state="working"),
+        _agent(session_id="dddd4444", name="notes", branch="abc-4-x", sent_min=300),
+        _agent(session_id="eeee5555", name="notes", sent_min=300),
+        _agent(session_id="ffff6666", name="ABC-6", sent_min=None),
+    ]
+    found = cl._agent_findings(rows, {}, _NOW, 120)
+    assert [(f["session_id"], f["also"]) for f in found] == [
+        ("aaaa1111", "ABC-1"),
+        ("dddd4444", "ABC-4"),
+    ]
+    assert found[1]["detail"] == "no message from you in 5h; holds ABC-4 (branch)"
+
+
+def test_agents_check_mode_groups_findings(monkeypatch, capsys, tmp_path):
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    a.write_text(json.dumps({"type": "user", "uuid": "u1"}) + "\n")
+    b.write_text(json.dumps({"type": "user", "uuid": "u1"}) + "\n")
+    rows = [
+        _agent(session_id="aaaa1111", transcript=str(a), started_at="2026-11-24T09:00:00-08:00"),
+        _agent(session_id="bbbb2222", transcript=str(b), started_at="2026-11-25T09:00:00-08:00"),
+    ]
+    seen = {}
+
+    def fake_agents(include_done):
+        seen["include_done"] = include_done
+        return rows
+
+    monkeypatch.setattr(cl, "_claude_agents", fake_agents)
+    monkeypatch.setattr(cl, "_agent_row", lambda rec, base: rec)
+    monkeypatch.setattr(sys, "argv", ["claude-ls", "--no-color", "agents", "check"])
+    cl.main()
+    out = capsys.readouterr().out
+    assert seen["include_done"] is False  # live sessions only
+    assert "2 live agents, 1 to tidy" in out and "Twins:" in out
+    assert "bbbb2222 — shares 1 message with aaaa1111" in out
+
+    monkeypatch.setattr(sys, "argv", ["claude-ls", "agents", "check", "--json"])
+    cl.main()
+    assert json.loads(capsys.readouterr().out)[0]["check"] == "twin"
