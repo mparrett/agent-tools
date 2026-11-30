@@ -8,6 +8,7 @@ this never calls `tailscale funnel`, which would put the page on the internet.
 import json
 import shutil
 import subprocess
+import sys
 from contextlib import contextmanager
 
 
@@ -86,5 +87,12 @@ def expose(port: int):
     finally:
         try:
             _ts("serve", f"--https={port}", "off")
-        except (TailnetError, subprocess.SubprocessError, OSError):
-            pass  # the server is going away regardless; a stale mapping only 502s
+        except (TailnetError, subprocess.SubprocessError, OSError) as e:
+            # The server is going away regardless, and a stale mapping only 502s, but it
+            # stays until removed: say how, rather than leave it for someone to find.
+            print(
+                f"claude-reel: couldn't remove the tailnet mapping ({e});"
+                f" remove it with `tailscale serve --https={port} off`",
+                file=sys.stderr,
+                flush=True,
+            )
