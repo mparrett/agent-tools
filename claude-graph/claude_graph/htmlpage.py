@@ -116,6 +116,10 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #frontier .fgh .fchip { width: auto; max-width: 16ch; white-space: nowrap; }
 #frontier .fempty { padding: 8px; }
 #frontier .fgh.pinned { position: absolute; left: 0; right: 0; height: 22px; padding: 0 8px; }
+/* rows: compact. A pinned project header takes one lane, so it shrinks with it. */
+.compact #frontier .fr { font-size: 11px; }
+.compact #frontier .fchip { font-size: 10px; line-height: 1.2; padding-top: 0; padding-bottom: 0; }
+.compact #frontier .fgh.pinned { height: 14px; font-size: 10px; }
 #frontier .falign { font: inherit; font-size: 10px; color: var(--muted); background: none; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; line-height: 16px; }
 #frontier .falign[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
@@ -237,7 +241,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <button id="clear">clear selection</button>
   <span class="meta">links:</span>
   <span class="seg-toggle" id="links">
-    <button data-links="selection" title="arcs for the selected session only">selection</button><button data-links="cross" title="every link between sessions in different projects">cross-project</button><button data-links="all" title="every link">all</button>
+    <button data-links="none" title="no arcs, not even for the selected session">none</button><button data-links="selection" title="arcs for the selected session only">selection</button><button data-links="cross" title="every link between sessions in different projects">cross-project</button><button data-links="all" title="every link">all</button>
+  </span>
+  <span class="meta">rows:</span>
+  <span class="seg-toggle" id="rows">
+    <button data-rows="24" title="24px rows">comfortable</button><button data-rows="18" title="18px rows: about a quarter more lanes on screen">compact</button>
   </span>
   <span class="meta">idle:</span>
   <span class="seg-toggle" id="idle">
@@ -263,6 +271,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <h3>Links between sessions</h3>
   <p>Two sessions are linked when they share a PR, a branch or a file, in any project. Dashed lines are different: they join the sessions of one pane across <code>/clear</code>.</p>
   <ul>
+    <li><b>links: none</b>: no arcs at all; the selected session's links are still listed beside the chart.</li>
     <li><b>links: selection</b>: arcs appear only for the selected session, from it to everything it shares something with, other projects included.</li>
     <li><b>links: cross-project</b>: every link between sessions in different projects, all at once, drawn faintly.</li>
     <li><b>links: all</b>: every link, same-project ones too.</li>
@@ -281,10 +290,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
     <li>Id pills (<code>c8…</code>): click to expand and copy the full session id.</li>
     <li><b>idle: collapse</b> squeezes every stretch of 3 hours or more in which no shown session was active into a narrow hatched band labelled with its length; hover the band for its dates. <b>idle: show</b> draws time at full width.</li>
     <li><b>ends: now</b> runs the axis to the moment you opened the page, so days without activity since the last session still show; <b>last activity</b> stops at the newest work. The page holds activity only up to when it was generated.</li>
+    <li><b>rows: compact</b> draws 18px lanes instead of 24px, so more of a busy window fits on screen.</li>
     <li>Zoom: <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align, links, idle and ends settings are remembered in this browser.</p>
+  <p class="meta">The theme, frontier mode, align, links, rows, idle and ends settings are remembered in this browser.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -299,7 +309,9 @@ const doc = JSON.parse(document.getElementById("doc").textContent);
 const NS = "http://www.w3.org/2000/svg";
 const PALETTE = ["#4e79a7","#f28e2b","#59a14f","#e15759","#76b7b2","#edc948","#b07aa1","#ff9da7","#9c755f","#86bc86","#d37295","#8cd17d"];
 // RIGHT leaves room for an expanded id pill after the newest segment.
-const LANE_H = 26, TOP = 28, LEFT = 20, RIGHT = 72;
+// LANE_H and BAR_H follow the rows toggle (see setRows).
+let LANE_H = 24, BAR_H = 14;
+const TOP = 28, LEFT = 20, RIGHT = 72;
 
 const t = s => (s ? Date.parse(s) : NaN);
 const short = id => id.slice(0, 8);
@@ -445,7 +457,7 @@ const LINKS_KEY = "claude-graph-links";
 let linksMode = "selection";
 try {
   const m = localStorage.getItem(LINKS_KEY);
-  if (["selection", "cross", "all"].includes(m)) linksMode = m;
+  if (["none", "selection", "cross", "all"].includes(m)) linksMode = m;
 } catch (e) { /* storage blocked */ }
 
 const summary = document.getElementById("summary");
@@ -672,7 +684,7 @@ function drawChart() {
     const first = s.vis[0][0], last = s.vis[s.vis.length - 1][1];
     grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
     for (const [a, b] of s.vis) {
-      const r = el("svg:rect", {x: x(a), y: y - 7, width: Math.max(2, x(b) - x(a)), height: 14, rx: 3, fill: color.get(s.project || "?"), class: "seg", "data-id": s.id});
+      const r = el("svg:rect", {x: x(a), y: y - BAR_H / 2, width: Math.max(2, x(b) - x(a)), height: BAR_H, rx: 3, fill: color.get(s.project || "?"), class: "seg", "data-id": s.id});
       r.addEventListener("mousemove", ev => tip(ev, s));
       r.addEventListener("mouseleave", () => tip(null));
       r.addEventListener("click", () => select(s.id));
@@ -704,7 +716,7 @@ function drawChart() {
   // Ambient links: every edge (or only those between projects), faint, so the shape of
   // shared work shows without selecting session by session. The selection's own arcs
   // are drawn at full strength below, so its edges are skipped here.
-  if (linksMode !== "selection") {
+  if (linksMode === "cross" || linksMode === "all") {
     const layer = ambient;
     for (const e of doc.edges) {
       const a = byId.get(e.a), b = byId.get(e.b);
@@ -733,7 +745,7 @@ function drawChart() {
   svg.append(pillLayer);
 
   // Edges of the selection: arcs from it to every session it shares an artifact with.
-  if (selected && byId.get(selected).vis.length) {
+  if (selected && linksMode !== "none" && byId.get(selected).vis.length) {
     const s = byId.get(selected);
     const sx = x(s.vis[0][0]), sy = laneY(s.lane) + LANE_H / 2;
     for (const {other} of neighbors.get(selected)) {
@@ -769,7 +781,8 @@ function toggleFrontier() {
 // instead of lining up with the lanes, so hovering a row lights its session's bars.
 const MODE_KEY = "claude-graph-frontier-mode";
 const FRONTIER_MODES = ["lanes", "recent", "project"];
-let frontierMode = "lanes";
+// Default "project": the team reads the frontier by project first.
+let frontierMode = "project";
 try {
   const m = localStorage.getItem(MODE_KEY);
   if (FRONTIER_MODES.includes(m)) frontierMode = m;
@@ -781,11 +794,12 @@ function setFrontierMode(m) {
 }
 // Aligned lanes: in a sorted mode, the chart gives each pane chain a lane of its own,
 // in the frontier's order (a project header takes a lane too), so every frontier row
-// sits level with its chain's bars. Off by default: the packed layout shows overlap
-// in less height, and that is what the chart is first for.
+// sits level with its chain's bars. On by default, at the team's request: the packed
+// layout shows overlap in less height, but rows that line up with their bars are
+// what people read first. A browser that saved "off" keeps it.
 const ALIGN_KEY = "claude-graph-frontier-align";
-let alignLanes = false;
-try { alignLanes = localStorage.getItem(ALIGN_KEY) === "on"; } catch (e) { /* storage blocked */ }
+let alignLanes = true;
+try { alignLanes = localStorage.getItem(ALIGN_KEY) !== "off"; } catch (e) { /* storage blocked */ }
 for (const s of shown) s.lane0 = s.lane;
 let slots = null;
 function setAlign(on) {
@@ -1106,6 +1120,24 @@ axisToggle("#idle button", IDLE_KEY, b => (idleMode = b.dataset.idle));
 axisToggle("#ends button", ENDS_KEY, b => (endsMode = b.dataset.ends));
 paintAxis();
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
+const ROWS_KEY = "claude-graph-rows";
+function setRows(h) {
+  LANE_H = h; BAR_H = h >= 24 ? 14 : 10;
+  document.body.classList.toggle("compact", h < 24);
+  for (const b of document.querySelectorAll("#rows button")) b.setAttribute("aria-pressed", String(+b.dataset.rows === h));
+}
+{
+  let h = 24;
+  try { if (localStorage.getItem(ROWS_KEY) === "18") h = 18; } catch (e) { /* storage blocked */ }
+  setRows(h);
+}
+for (const b of document.querySelectorAll("#rows button")) {
+  b.addEventListener("click", () => {
+    try { localStorage.setItem(ROWS_KEY, b.dataset.rows); } catch (e) { /* storage blocked */ }
+    setRows(+b.dataset.rows);
+    redraw();
+  });
+}
 // ⌘/Ctrl + wheel, and trackpad pinch (which Chrome and Firefox deliver as a wheel
 // event with ctrlKey set). A plain wheel still scrolls: taking it would trap the
 // page's own scrolling whenever the pointer crossed the chart. Deltas are batched
