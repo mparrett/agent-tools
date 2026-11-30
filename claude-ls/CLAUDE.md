@@ -33,3 +33,49 @@ What that shape costs is a second caller asking "is this file a session, and who
 project is it?" — so both routes go through **`codex_project_key`**. Two copies of
 that predicate would drift the day Codex adds a `thread_source` worth excluding:
 listing would filter, search wouldn't, and nothing would fail.
+
+## Archived transcripts (stubs)
+
+A local tool may replace an old or large transcript with a small **stub** at the
+same path. The stub keeps the original's head and latest metadata records, then a
+record with a top-level `transcriptArchive` object pointing at a zstd copy of the
+original, then an isMeta note. A resumed session appends below that. The archiver
+stamps the marker and the note with the original's last-message time, so dating
+and sort order need nothing from the readers.
+
+Counting and content do. The rule:
+
+- **Whole-file reads go through `open_transcript()`.** It yields the archive, then
+  whatever the stub gained after the marker, dropping the marker and the note.
+  That's the original plus anything appended since, so turns, tokens, PRs and
+  work signals match the pre-archive file. claude-graph and workstream get this
+  through their seams.
+- **Head-only reads pass `through_archive=False`.** The stub's head is the
+  original head, and opening the archive there would decompress once per listing
+  row. The codex sniff, head facts, session header, slug and edited-paths probe
+  all do this. A new head reader that forgets is still correct, just slow.
+- **Seek-based reads use plain `open()`.** The tail scans and last-message time
+  read the stub, which is what the archiver's restamp is for.
+
+Stub detection tests the key in a leading record, not a substring or the file
+size: a transcript can mention `transcriptArchive` in prose, and a resumed stub
+grows. If the recorded archive path is gone, the lookup tries the mirror under
+the archive dir, and picks among re-archives (`<sid>.<epoch>.jsonl.zst`) by the
+recorded sha256. That hashes whole archives, which is why the lookup is cached
+per (path, mtime, size).
+
+Content search hands `rg` each project's archive folder with `--search-zip` and
+maps a hit back to its stub. With `-l`, rg stops reading an archive at the first
+match and the decompressor reports a broken pipe. That is a hit, not an error;
+`_settle_archive_errors` drops it, and turns any other archive-only failure
+(no `zstd` binary) into a warning rather than a failed search.
+
+Directories: `CLAUDE_PROJECTS_DIR`, then `$CLAUDE_CONFIG_DIR/projects`, then
+`~/.claude/projects`, with `--base-dir` above all three. The archive dir follows
+the same chain: `CLAUDE_TRANSCRIPT_ARCHIVE_DIR`, then
+`$CLAUDE_CONFIG_DIR/transcript-archive`, then `~/.claude/transcript-archive`.
+The archiving tool uses the same names.
+
+Not covered yet: a session whose stub was deleted, leaving only the archive (and
+its manifest entry), isn't listed; and Codex `.jsonl.zst` rollouts aren't
+discovered, though `open_transcript` reads them.

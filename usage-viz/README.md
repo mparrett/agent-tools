@@ -31,7 +31,12 @@ it in your shell profile to get the same destination from anywhere.
 ## What the reports work out for themselves
 
 **daily** runs `npx ccusage@20.0.26 daily --json`, then counts `ScheduleWakeup` and
-`CronCreate` tool calls in `~/.claude/projects/**/*.jsonl` by local date. The ccusage
+`CronCreate` tool calls in `~/.claude/projects/**/*.jsonl` by local date, and in the
+zstd archives under `~/.claude/transcript-archive`, where old transcripts may have
+been moved. The scan dedupes on message and tool ids, so a session present as both
+stub and archive counts once. Archives need Python 3.14+; below that they're
+skipped with a warning. `CLAUDE_PROJECTS_DIR`, `CLAUDE_TRANSCRIPT_ARCHIVE_DIR` and
+`CLAUDE_CONFIG_DIR` move either location. The ccusage
 pin matters: the globally installed 15.x reports Claude only, while v20 reports every
 agent. The page derives two markers:
 

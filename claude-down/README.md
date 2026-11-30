@@ -26,8 +26,9 @@ Next to its state, the plan shows how long ago each session last wrote to its
 transcript (`7d`, `3h`, `20m`, `?` when no transcript is found), and lists the
 quietest first. Neither `claude agents --json` nor the daemon records activity,
 so this is read from the last timestamped entry in
-`~/.claude/projects/*/<sessionId>.jsonl`; the snapshot keeps it as
-`lastActivity`. A session idle for days is one the daemon's hourly retirement
+`~/.claude/projects/*/<sessionId>.jsonl` (or under `CLAUDE_DOWN_PROJECTS_DIR`,
+`CLAUDE_PROJECTS_DIR` or `$CLAUDE_CONFIG_DIR/projects`, in that order); the
+snapshot keeps it as `lastActivity`. A session idle for days is one the daemon's hourly retirement
 missed. One shown as busy whose transcript hasn't moved in hours is probably stuck.
 
 ## Pairs with claude-ps

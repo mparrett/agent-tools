@@ -356,7 +356,8 @@ transcript records and rounding to 15 minutes.
 
 | What | Default | Override |
 |---|---|---|
-| Claude transcripts | `~/.claude/projects` | `WORKSTREAM_PROJECTS_DIR` |
+| Claude transcripts | `~/.claude/projects` | `WORKSTREAM_PROJECTS_DIR`, then `CLAUDE_PROJECTS_DIR`, then `$CLAUDE_CONFIG_DIR/projects` |
+| Archived transcripts | `~/.claude/transcript-archive` | `CLAUDE_TRANSCRIPT_ARCHIVE_DIR`, then `$CLAUDE_CONFIG_DIR/transcript-archive` |
 | Codex rollouts | `~/.codex/sessions` | `CLAUDE_LS_CODEX_DIR` |
 | Session registry | `~/.claude/sessions` | `CLAUDE_LS_SESSIONS_DIR` |
 | hooklog | `~/logs/claude-hooks` | `CLAUDE_HOOK_LOG_DIR` |
