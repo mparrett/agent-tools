@@ -17,11 +17,11 @@ const COMMAND = 'workstream'
 const BADGE_EVERY_MS = 60_000
 const FRONTIER_EVERY_MS = 5 * 60_000
 // But every live session runs this timer, idle ones included, and each run is a
-// uv + Python start: thirty sessions made it one every two seconds. A session
-// changes its own attachment through a turn (a prompt, or a `workstream` Bash
-// call, which refreshes at once), so a tick with no prompt since the last
-// refresh only redraws the badge from what it has; this floor still picks up
-// what another session changed, within a quarter hour.
+// uv + Python start, so N open sessions cost N process starts a minute. A
+// session changes its own attachment only while it works, so a tick with no
+// prompt or tool call since the last refresh only redraws the badge from what
+// it has; this floor still picks up what another session changed, within a
+// quarter hour.
 const IDLE_REFRESH_MS = 15 * 60_000
 
 const INITIAL: WorkstreamView = { attached: null, frontiers: [], error: null, isLoading: false }
@@ -67,14 +67,15 @@ async function isPaneOpen($: EngineInterface): Promise<boolean> {
 }
 
 
-// Set by a prompt, cleared as a refresh starts: whether the badge tick needs the CLI.
-let promptedSinceRefresh = true
+// Set by a prompt or tool call, cleared as a refresh starts: whether the badge
+// tick needs the CLI.
+let activeSinceRefresh = true
 let lastRefreshAt = 0
 
 async function badgeTick($: EngineInterface): Promise<void> {
   const v = await read($, view)
   const now = await $.clock.now()
-  if (promptedSinceRefresh || v.error || now - lastRefreshAt >= IDLE_REFRESH_MS) return kick($, false)
+  if (activeSinceRefresh || v.error || now - lastRefreshAt >= IDLE_REFRESH_MS) return kick($, false)
   // Where the pane is drawn can change with no event, and the badge and band
   // follow it: the band redraws on a write to the view, so the same view is
   // written back.
@@ -82,7 +83,7 @@ async function badgeTick($: EngineInterface): Promise<void> {
 }
 
 async function refresh($: EngineInterface, withFrontier: boolean): Promise<void> {
-  promptedSinceRefresh = false
+  activeSinceRefresh = false
   lastRefreshAt = await $.clock.now()
   await update($, view, v => ({ ...v, isLoading: true }))
   let attached: Attachment[] | null = null
@@ -222,7 +223,14 @@ export const register: Register = (on, options) => {
   }).catch(() => ({ text: 'The workstream pane could not be opened or closed; see claude --debug.' }))
 
   on('prompt.submit', ($, e, next) => {
-    promptedSinceRefresh = true
+    activeSinceRefresh = true
+    return next(e)
+  })
+  // Any tool call, not only the Bash commands touchesWorkstream recognises: an
+  // attach can come through a wrapper (`uv run workstream …`) or a subagent,
+  // and a long turn would otherwise spend its prompt on the first tick.
+  on('tool.call', ($, e, next) => {
+    activeSinceRefresh = true
     return next(e)
   })
 

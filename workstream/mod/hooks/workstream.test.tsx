@@ -563,6 +563,7 @@ test('an idle session redraws the badge without running the CLI, until a prompt 
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_, e) => e)
+  on('tool.call', () => ({ result: {} }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.settle()
   expect(lsCalls).toBe(1)
@@ -573,13 +574,20 @@ test('an idle session redraws the badge without running the CLI, until a prompt 
   expect(lsCalls).toBe(1)
 
   // A prompt makes the next tick go to the store.
-  await $.prompt.submit({ text: 'hello' })
+  await $.prompt.submit({ text: 'hello', wait: false, origin: { kind: 'composer' } })
   await clock.advance(60_000)
   await clock.settle()
   expect(lsCalls).toBe(2)
 
+  // Later in the same turn, a tool call the Bash matcher doesn't recognise
+  // (an attach through a wrapper) still brings the next tick to the store.
+  await $.tool.call({ tool: 'Bash', command: 'uv run workstream attach demo' })
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(lsCalls).toBe(3)
+
   // Idle again: the quarter-hour floor still refreshes.
   await clock.advance(15 * 60_000)
   await clock.settle()
-  expect(lsCalls).toBe(3)
+  expect(lsCalls).toBe(4)
 })
