@@ -115,6 +115,10 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #frontier .fgh { display: flex; align-items: center; gap: 6px; padding: 8px 8px 2px; font-size: 11px; }
 #frontier .fgh .fchip { width: auto; max-width: 16ch; white-space: nowrap; }
 #frontier .fempty { padding: 8px; }
+#frontier .fgh.pinned { position: absolute; left: 0; right: 0; height: 22px; padding: 0 8px; }
+#frontier .falign { font: inherit; font-size: 10px; color: var(--muted); background: none; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; line-height: 16px; }
+#frontier .falign[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
 g.lit { opacity: 1; }
 g.lit .seg { stroke: var(--sel); stroke-width: 2; }
 /* Collapsed, and on a phone, the chip shrinks to its dot. */
@@ -510,7 +514,8 @@ try { frontierCollapsed = localStorage.getItem(FRONTIER_KEY) === "collapsed"; } 
 function toggleFrontier() {
   frontierCollapsed = !frontierCollapsed;
   try { localStorage.setItem(FRONTIER_KEY, frontierCollapsed ? "collapsed" : "open"); } catch (e) { /* storage blocked */ }
-  drawFrontier();
+  // Collapsed, there are no rows to align with, so the chart packs again.
+  if (alignLanes) { relayout(); redraw(); } else drawFrontier();
 }
 // Sort modes. "lanes" keeps one row per lane, level with it. "recent" and "project"
 // list doc.frontier, which holds each pane chain's latest session. It is computed in
@@ -526,7 +531,70 @@ try {
 function setFrontierMode(m) {
   frontierMode = m;
   try { localStorage.setItem(MODE_KEY, m); } catch (e) { /* storage blocked */ }
-  drawFrontier();
+  if (alignLanes) { relayout(); redraw(); } else drawFrontier();
+}
+// Aligned lanes: in a sorted mode, the chart gives each pane chain a lane of its own,
+// in the frontier's order (a project header takes a lane too), so every frontier row
+// sits level with its chain's bars. Off by default: the packed layout shows overlap
+// in less height, and that is what the chart is first for.
+const ALIGN_KEY = "claude-graph-frontier-align";
+let alignLanes = false;
+try { alignLanes = localStorage.getItem(ALIGN_KEY) === "on"; } catch (e) { /* storage blocked */ }
+for (const s of shown) s.lane0 = s.lane;
+let slots = null;
+function setAlign(on) {
+  alignLanes = on;
+  try { localStorage.setItem(ALIGN_KEY, on ? "on" : "off"); } catch (e) { /* storage blocked */ }
+  relayout();
+  redraw();
+}
+function frontierEntries() {
+  return (doc.frontier || [])
+    // Only sessions drawn in the chart, so every row has bars to light on hover.
+    .filter(e => shownIds.has(e.session))
+    .map(e => ({...e, s: byId.get(e.session), end: t(e.last)}));
+}
+// Entries arrive newest first, so insertion order already puts the most recently
+// touched project first and keeps each group newest first.
+function frontierGroups(entries) {
+  const groups = new Map();
+  for (const e of entries) {
+    const p = e.s.project || "?";
+    if (!groups.has(p)) groups.set(p, []);
+    groups.get(p).push(e);
+  }
+  return groups;
+}
+function relayout() {
+  slots = null;
+  if (alignLanes && frontierMode !== "lanes" && !frontierCollapsed) {
+    slots = [];
+    const entries = frontierEntries();
+    if (frontierMode === "recent") for (const e of entries) slots.push({e});
+    else for (const [p, es] of frontierGroups(entries)) {
+      slots.push({header: p, es});
+      for (const e of es) slots.push({e});
+    }
+    const at = new Map();
+    slots.forEach((sl, i) => { if (sl.e) at.set(sl.e.chain, i); });
+    // A chain the frontier leaves out still gets a lane, below the rest.
+    for (const s of shown) {
+      const c = s.origin || s.id;
+      if (!at.has(c)) { at.set(c, slots.length); slots.push({}); }
+      s.lane = at.get(c);
+    }
+  } else {
+    for (const s of shown) s.lane = s.lane0;
+  }
+  lanes = 1;
+  for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
+}
+function groupHead(p, es) {
+  const h = el("div", {class: "fgh"});
+  const c = el("span", {class: "fchip", title: p}, p);
+  c.style.setProperty("--c", color.get(p));
+  h.append(c, el("span", {class: "meta"}, es.length + " · " + fmtAgo(Date.now() - es[0].end)));
+  return h;
 }
 function lightLane(id, on) {
   const g = svg.querySelector(`g[data-sid="${CSS.escape(id)}"]`);
@@ -557,7 +625,7 @@ function frontierRow(s, end, focus, {chip = true, chainLen = 1} = {}) {
 }
 function drawFrontier() {
   frontier.classList.toggle("collapsed", frontierCollapsed);
-  const flow = frontierMode !== "lanes" && !frontierCollapsed;
+  const flow = frontierMode !== "lanes" && !frontierCollapsed && !slots;
   frontier.classList.toggle("flow", flow);
   const tog = el("button", {class: "ftog", title: frontierCollapsed ? "expand the frontier" : "collapse the frontier", "aria-expanded": String(!frontierCollapsed)});
   if (frontierCollapsed) tog.textContent = "«";
@@ -574,10 +642,38 @@ function drawFrontier() {
       seg.append(b);
     }
     head.append(seg);
+    if (frontierMode !== "lanes") {
+      const a = el("button", {class: "falign", "aria-pressed": String(alignLanes), title: alignLanes ? "pack the chart's lanes again" : "give each row its own chart lane, in this order"}, "align");
+      a.addEventListener("click", () => setAlign(!alignLanes));
+      head.append(a);
+    }
   }
   frontier.replaceChildren(head);
   frontier.style.height = (laneY(lanes) + 8) + "px";
   const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;
+
+  if (slots && !frontierCollapsed) {
+    slots.forEach((sl, i) => {
+      let row;
+      if (sl.header) {
+        row = groupHead(sl.header, sl.es);
+        row.classList.add("pinned");
+      } else if (sl.e) {
+        row = frontierRow(sl.e.s, sl.e.end, focus, {chip: frontierMode === "recent", chainLen: sl.e.sessions});
+      } else return;
+      row.style.top = (laneY(i) + 2) + "px";
+      frontier.append(row);
+      if (sl.e && sl.e.s.id === selected && row.offsetTop + row.offsetHeight > laneY(lanes) + 8) {
+        row.style.top = Math.max(0, laneY(i) + LANE_H - 2 - row.offsetHeight) + "px";
+      }
+    });
+    if (!slots.some(sl => sl.e)) {
+      const none = el("div", {class: "meta fempty"}, "no active threads");
+      none.style.cssText = "position:absolute; top:24px";
+      frontier.append(none);
+    }
+    return;
+  }
 
   if (!flow) {
     const latest = new Map();
@@ -603,27 +699,12 @@ function drawFrontier() {
   }
 
   const list = el("div", {class: "flist"});
-  const entries = (doc.frontier || [])
-    // Only sessions drawn in the chart, so every row has bars to light on hover.
-    .filter(e => shownIds.has(e.session))
-    .map(e => ({...e, s: byId.get(e.session), end: t(e.last)}));
+  const entries = frontierEntries();
   if (frontierMode === "recent") {
     for (const e of entries) list.append(frontierRow(e.s, e.end, focus, {chainLen: e.sessions}));
   } else {
-    // Entries arrive newest first, so insertion order already puts the most recently
-    // touched project first and keeps each group newest first.
-    const groups = new Map();
-    for (const e of entries) {
-      const p = e.s.project || "?";
-      if (!groups.has(p)) groups.set(p, []);
-      groups.get(p).push(e);
-    }
-    for (const [p, es] of groups) {
-      const h = el("div", {class: "fgh"});
-      const c = el("span", {class: "fchip", title: p}, p);
-      c.style.setProperty("--c", color.get(p));
-      h.append(c, el("span", {class: "meta"}, es.length + " · " + fmtAgo(Date.now() - es[0].end)));
-      list.append(h);
+    for (const [p, es] of frontierGroups(entries)) {
+      list.append(groupHead(p, es));
       for (const e of es) list.append(frontierRow(e.s, e.end, focus, {chip: false, chainLen: e.sessions}));
     }
   }
@@ -685,7 +766,8 @@ function drawDetail() {
   add("last", isNaN(s.endMs) ? null : fmtTime(s.endMs));
   add("active", fmtDur(s.active) + " in " + s.segs.length + " segment" + (s.segs.length === 1 ? "" : "s"));
   add("turns", "~" + s.turns);
-  add("lane", String(s.lane));
+  // The packed lane, which the CLI and JSON report; aligned rows only reorder the page.
+  add("lane", String(s.lane0 ?? s.lane));
   add("cleared from", s.origin ? short(s.origin) : null);
   add("PRs", (s.prs || []).join(", "));
   add("branches", (s.branches || []).join(", "));
@@ -735,6 +817,7 @@ function zoom(f) {
 document.getElementById("zin").addEventListener("click", () => zoom(1.5));
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
 if (doc.seed && byId.has(doc.seed)) selected = doc.seed;
+relayout();
 redraw();
 document.getElementById("chartwrap").scrollLeft = 1e9;  // land on the most recent work
 </script>
