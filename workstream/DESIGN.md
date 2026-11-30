@@ -79,8 +79,11 @@ _git_linked_worktree_main as linked_worktree_main, list_projects, list_sessions,
 _file_is_codex as file_is_codex, codex_sessions_dir, iter_codex_session_refs,
 codex_project_key, _live_registry as live_registry, _EDIT_TOOLS as EDIT_TOOLS,
 _PR_URL_RE as PR_URL_RE, _parse_ts as parse_ts`.
-Store locations: `projects_dir()` honours `WORKSTREAM_PROJECTS_DIR` then
-`~/.claude/projects`; Codex via `CLAUDE_LS_CODEX_DIR`; registry via
+Store locations: `projects_dir()` honours `WORKSTREAM_PROJECTS_DIR`, then
+claude-ls's `claude_projects_dir()` (`CLAUDE_PROJECTS_DIR`, then
+`$CLAUDE_CONFIG_DIR/projects`, then `~/.claude/projects`). Transcripts replaced by
+archive stubs are read through to their archive by claude-ls's
+`open_transcript()`, so nothing here handles them. Codex via `CLAUDE_LS_CODEX_DIR`; registry via
 `CLAUDE_LS_SESSIONS_DIR`; hooklog via `CLAUDE_HOOK_LOG_DIR`; weft via
 `WEFT_HOME`. Tests set all five.
 

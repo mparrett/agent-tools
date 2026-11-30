@@ -123,8 +123,13 @@ any renderer can consume:
 transcript.jsonl ──[extract]──▶ reel (beats) ──[curate]──▶ deck (slides) ──[render]──▶ deck.html
 ```
 
-- `sessions.py` — session discovery over `~/.claude/projects` (stdlib glob; top-level
+- `sessions.py` — session discovery over `~/.claude/projects`, or
+  `CLAUDE_PROJECTS_DIR` / `$CLAUDE_CONFIG_DIR/projects` (stdlib glob; top-level
   transcripts only, subagents excluded).
+- `archive.py` — reads a transcript stub (an old transcript replaced by a pointer to
+  its zstd archive) through to the archive, so an archived session renders in full.
+  Needs Python 3.14+ for the stdlib `compression.zstd`. Below that, it shows the stub
+  with a warning. Screenshots inside archived content don't render yet.
 - `extract.py` — transcript → an ordered list of typed **beats** (user_say,
   assistant_say, thinking, tool_call, tool_result, subagent-linked calls). Each tool call
   carries a derived chip summary. Parsing is ported from an earlier session viewer's `parse_transcript`.
