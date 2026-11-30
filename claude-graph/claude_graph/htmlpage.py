@@ -514,7 +514,8 @@ try { frontierCollapsed = localStorage.getItem(FRONTIER_KEY) === "collapsed"; } 
 function toggleFrontier() {
   frontierCollapsed = !frontierCollapsed;
   try { localStorage.setItem(FRONTIER_KEY, frontierCollapsed ? "collapsed" : "open"); } catch (e) { /* storage blocked */ }
-  drawFrontier();
+  // Collapsed, there are no rows to align with, so the chart packs again.
+  if (alignLanes) { relayout(); redraw(); } else drawFrontier();
 }
 // Sort modes. "lanes" keeps one row per lane, level with it. "recent" and "project"
 // list doc.frontier, which holds each pane chain's latest session. It is computed in
@@ -566,7 +567,7 @@ function frontierGroups(entries) {
 }
 function relayout() {
   slots = null;
-  if (alignLanes && frontierMode !== "lanes") {
+  if (alignLanes && frontierMode !== "lanes" && !frontierCollapsed) {
     slots = [];
     const entries = frontierEntries();
     if (frontierMode === "recent") for (const e of entries) slots.push({e});
@@ -666,6 +667,11 @@ function drawFrontier() {
         row.style.top = Math.max(0, laneY(i) + LANE_H - 2 - row.offsetHeight) + "px";
       }
     });
+    if (!slots.some(sl => sl.e)) {
+      const none = el("div", {class: "meta fempty"}, "no active threads");
+      none.style.cssText = "position:absolute; top:24px";
+      frontier.append(none);
+    }
     return;
   }
 
@@ -760,7 +766,8 @@ function drawDetail() {
   add("last", isNaN(s.endMs) ? null : fmtTime(s.endMs));
   add("active", fmtDur(s.active) + " in " + s.segs.length + " segment" + (s.segs.length === 1 ? "" : "s"));
   add("turns", "~" + s.turns);
-  add("lane", String(s.lane));
+  // The packed lane, which the CLI and JSON report; aligned rows only reorder the page.
+  add("lane", String(s.lane0 ?? s.lane));
   add("cleared from", s.origin ? short(s.origin) : null);
   add("PRs", (s.prs || []).join(", "));
   add("branches", (s.branches || []).join(", "));
