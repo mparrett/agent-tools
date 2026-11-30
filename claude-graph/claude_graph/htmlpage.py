@@ -418,6 +418,7 @@ try {
 let gaps = [];      // [[a, b]] in ms, sorted, disjoint
 let gapCut = [];    // gapCut[i]: ms removed by gaps before gap i
 let pxPerHour = 6;
+let zoomed = false;  // once the user zooms, a toggle keeps their scale instead of refitting
 function setAxis() {
   t1 = !anyDated ? Date.now() : endsMode === "now" ? Math.max(hi, Date.now()) : hi;
   gaps = []; gapCut = [];
@@ -432,6 +433,7 @@ function setAxis() {
     for (const [a, b] of gaps) { gapCut.push(cut); cut += b - a; }
   }
   // Fit the shown time to the window: a collapsed week of nights is mostly gone.
+  if (zoomed) return;
   const kept = (t1 - t0) - gaps.reduce((acc, [a, b]) => acc + b - a, 0);
   const room = Math.max(200, window.innerWidth - LEFT - RIGHT - gaps.length * GAP_PX);
   pxPerHour = Math.max(6, Math.min(80, room / Math.max(1, kept / 36e5)));
@@ -586,7 +588,12 @@ function drawChart() {
     const xa = x(a);
     const band = el("svg:g", {class: "gap"});
     const h = Math.round((b - a) / 36e5), lbl = h < 24 ? h + "h" : Math.floor(h / 24) + "d" + (h % 24 ? h % 24 + "h" : "");
-    band.append(el("svg:title", {}, "idle " + fmtDur(b - a) + ": " + fmtTime(a) + " → " + (b === t1 && endsMode === "now" ? "now" : fmtTime(b))),
+    // The stretch after the newest activity, under ends: now, may be work the page was
+    // generated too early to hold, so it isn't called idle.
+    const tail = b === t1 && endsMode === "now";
+    band.append(el("svg:title", {}, tail
+      ? "no activity in this page for " + fmtDur(b - a) + ": " + fmtTime(a) + " → now (the page holds activity up to when it was generated)"
+      : "idle " + fmtDur(b - a) + ": " + fmtTime(a) + " → " + fmtTime(b)),
       el("svg:rect", {x: xa, y: 16, width: GAP_PX, height: height - 16}));
     if (xa >= gapFree) { band.append(el("svg:text", {x: xa + GAP_PX / 2, y: 26}, lbl)); gapFree = xa + GAP_PX / 2 + lbl.length * 3.2 + 4; }
     g.append(band);
@@ -1056,6 +1063,7 @@ function zoom(f, at) {
   const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
   const ms = msAt(at - edge());
   pxPerHour = Math.max(2, Math.min(400, pxPerHour * f));
+  zoomed = true;
   drawChart();
   wrap.scrollLeft += edge() + x(ms) - at;
 }
@@ -1083,10 +1091,14 @@ function paintAxis() {
 function axisToggle(sel, key, apply) {
   for (const b of document.querySelectorAll(sel)) {
     b.addEventListener("click", () => {
+      // Keep the moment at the middle of the view in place, as zoom does.
+      const wrap = document.getElementById("chartwrap"), at = wrap.clientWidth / 2;
+      const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
+      const ms = msAt(at - edge());
       const v = apply(b);
       try { localStorage.setItem(key, v); } catch (e) { /* storage blocked */ }
       setAxis(); paintAxis(); drawSummary(); drawChart();
-      document.getElementById("chartwrap").scrollLeft = 1e9;
+      wrap.scrollLeft += edge() + x(Math.min(ms, t1)) - at;
     });
   }
 }
