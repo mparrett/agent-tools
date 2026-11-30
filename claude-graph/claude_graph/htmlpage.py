@@ -1117,6 +1117,8 @@ document.getElementById("q").addEventListener("input", redraw);
 document.getElementById("clear").addEventListener("click", () => { selected = null; redraw(); });
 // Zoom keeps one moment fixed on screen: the chart's centre for the buttons, the
 // point under the cursor for scroll and pinch. `at` is that point's x in the wrap.
+// Bumped by every zoom, so a drag in progress re-anchors instead of jumping.
+let zoomGen = 0;
 function zoom(f, at) {
   const wrap = document.getElementById("chartwrap");
   if (at === undefined) at = wrap.clientWidth / 2;
@@ -1125,6 +1127,7 @@ function zoom(f, at) {
   const ms = msAt(at - edge());
   pxPerHour = Math.max(2, Math.min(400, pxPerHour * f));
   zoomed = true;
+  zoomGen++;
   drawChart();
   wrap.scrollLeft += edge() + x(ms) - at;
 }
@@ -1226,10 +1229,16 @@ for (const b of document.querySelectorAll("#rows button")) {
   const swallow = e => { e.stopPropagation(); e.preventDefault(); };
   wrap.addEventListener("pointerdown", ev => {
     if (ev.pointerType !== "mouse" || ev.button !== 0) return;
-    drag = {x: ev.clientX, y: ev.clientY, left: wrap.scrollLeft, top: window.scrollY, id: ev.pointerId, moved: false};
+    drag = {x: ev.clientX, y: ev.clientY, left: wrap.scrollLeft, top: window.scrollY, id: ev.pointerId, moved: false, gen: zoomGen};
   });
   wrap.addEventListener("pointermove", ev => {
     if (!drag || ev.pointerId !== drag.id) return;
+    // Released somewhere this element never heard about: the drag is over.
+    if ((ev.buttons & 1) === 0) { end(); return; }
+    // A zoom mid-drag moved the scroll: carry on from here rather than jump back.
+    if (drag.gen !== zoomGen) {
+      Object.assign(drag, {x: ev.clientX, y: ev.clientY, left: wrap.scrollLeft, top: window.scrollY, gen: zoomGen});
+    }
     const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 4) return;
@@ -1241,7 +1250,7 @@ for (const b of document.querySelectorAll("#rows button")) {
     wrap.scrollLeft = drag.left - dx;
     window.scrollTo(window.scrollX, drag.top - dy);
   });
-  const end = () => {
+  function end() {
     if (drag && drag.moved) {
       wrap.classList.remove("panning");
       // The click that ends a drag isn't a selection. Not every browser fires one
@@ -1250,9 +1259,10 @@ for (const b of document.querySelectorAll("#rows button")) {
       setTimeout(() => wrap.removeEventListener("click", swallow, {capture: true}), 0);
     }
     drag = null;
-  };
-  wrap.addEventListener("pointerup", end);
-  wrap.addEventListener("pointercancel", end);
+  }
+  // On window, not the wrap: before capture starts, the release can land anywhere.
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
 }
 if (doc.seed && byId.has(doc.seed)) selected = doc.seed;
 relayout();
