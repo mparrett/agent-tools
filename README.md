@@ -33,6 +33,7 @@ Most tools started life in sibling repos and were collected here.
 | [`codex-review-scan`](codex-review-scan/README.md) | Measure what Codex did when asked to review a PR, from its session rollouts: which sessions were reviews, and whether each fetched the PR, ran tests, used the web, or posted to GitHub. Also prints one session's command trail, or the system prompt it ran under. |
 | [`skill-lint`](skill-lint/README.md) | Check `SKILL.md` files against Anthropic's published skill contract — frontmatter that silently fails to parse, the name/description limits, and the partial-read rules that decide whether a reference file is read in full. |
 | [`board`](board/README.md) | A work board for people and agents sharing a repo: one markdown card per owner per piece of work on a branch that is never merged, with the branch's generated `README.md` as the board. Writes push straight to the branch and survive concurrent writers; contested and stale cards are marked. |
+| [`transcript-archive`](transcript-archive/README.md) | Shrink the transcript store without losing anything: zstd-archive large or old transcripts and leave a small stub where Claude Code still finds the session, ahead of Claude Code's `cleanupPeriodDays` cleanup. `restore` puts the original back byte for byte. The tools here read stubs through to their archives; the format is [specified](transcript-archive/FORMAT.md) for anyone else's. |
 | [`workstream`](workstream/README.md) | A durable identity for a piece of work across Claude Code sessions, subagents, Codex rollouts and the PRs, branches and worktrees they touch, held in weft. A SessionStart hook matches a new session to its workstream; `frontier` says where the last session stopped and what to resume; `sync` accrues anchors from the evidence sessions acted in; `close` is the human assertion that the work is done. |
 
 `claude-graph` is the exception to the single-script rule above: it reads
@@ -90,6 +91,7 @@ harness-ls
 memory-ls
 htmldiff
 board
+transcript-archive
 ```
 
 To install into a directory already on your `PATH` instead:
