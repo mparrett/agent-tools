@@ -18,7 +18,7 @@ import json
 import os
 import re
 import shlex
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -265,13 +265,43 @@ def _cheap_entries(path: Path) -> list[dict]:
         return []
     # Head and tail would overlap and double-count; read a small file once.
     if size <= HEAD_BYTES + TAIL_BYTES:
-        # An archive stub is always small, but a full read of one decompresses the
-        # whole archive behind it. The stub alone is what head + tail would have
-        # given: the original's head, then its latest metadata.
+        # An archive stub is always small, but it lacks the original's last turns,
+        # which the frontier needs (last prompt, last reply, PR merges).
         if seam.is_transcript_stub(path):
-            return _head_entries(path, size + 1)
+            return _stub_head_tail_entries(path)
         return _full_entries(path)
     return _head_entries(path) + seam.tail_entries(path, TAIL_BYTES)
+
+
+def _stub_head_tail_entries(path: Path) -> list[dict]:
+    """Head + tail of the transcript a stub stands for. A zstd stream can't seek,
+    so this decompresses it all, but parses only the bounded head and tail;
+    parsing every record is what made a full read of a large archive slow."""
+    head: list[str] = []
+    tail: deque[str] = deque()
+    head_size = tail_size = 0
+    try:
+        with seam.open_transcript(path, errors="replace") as fh:
+            for line in fh:
+                if head_size < HEAD_BYTES:
+                    head.append(line)
+                    head_size += len(line)
+                    continue
+                tail.append(line)
+                tail_size += len(line)
+                while tail_size > TAIL_BYTES and len(tail) > 1:
+                    tail_size -= len(tail.popleft())
+    except OSError:
+        return []
+    out = []
+    for ln in (*head, *tail):
+        try:
+            rec = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
 
 
 def _full_entries(path: Path) -> list[dict]:

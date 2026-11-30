@@ -52,6 +52,7 @@ _cl = _load_claude_ls()
 # Transcript reading
 load_raw_entries = _cl.load_raw_entries
 is_transcript_stub = _cl.is_transcript_stub
+open_transcript = _cl.open_transcript
 extract_session_metadata = _cl.extract_session_metadata
 SessionMetadata = _cl.SessionMetadata
 derive_work_signals = _cl.derive_work_signals

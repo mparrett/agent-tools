@@ -607,16 +607,36 @@ def test_a_code_change_invalidates_the_overlap_cache(store, tmp_path, monkeypatc
     assert len(calls) == 1
 
 
-def test_cheap_read_of_an_archive_stub_never_opens_the_archive(tmp_path, monkeypatch):
-    # A stub is small, so the cheap path used to take its full-read branch, which
-    # reads a stub through to its whole archive. The stub alone is the answer.
-    stub = tmp_path / "s.jsonl"
-    marker = {"type": "system", "transcriptArchive": {"path": str(tmp_path / "gone.zst")}}
+def _zstd_compress(data: bytes) -> bytes:
+    try:
+        from compression import zstd  # 3.14+
+    except ImportError:
+        import zstandard
+
+        return zstandard.ZstdCompressor().compress(data)
+    return zstd.compress(data)
+
+
+def test_cheap_read_of_an_archive_stub_reads_head_and_tail_of_the_original(tmp_path, monkeypatch):
+    # A stub is small enough for the cheap path's read-once branch, but it lacks
+    # the original's last turns. The cheap read must reach them without parsing
+    # the whole archive the way a full read does.
     first = {"type": "user", "sessionId": S_MAIN, "timestamp": ts(0)}
+    filler = {"type": "assistant", "message": {"content": "x" * 1000}}
+    last = {"type": "assistant", "message": {"content": "the last word"}}
+    n_filler = (sessions.HEAD_BYTES + sessions.TAIL_BYTES) // 1000 * 2
+    original = "".join(json.dumps(r) + "\n" for r in [first, *[filler] * n_filler, last])
+    archive = tmp_path / "s.jsonl.zst"
+    archive.write_bytes(_zstd_compress(original.encode()))
+    marker = {"type": "system", "transcriptArchive": {"path": str(archive)}}
+    stub = tmp_path / "s.jsonl"
     stub.write_text(json.dumps(first) + "\n" + json.dumps(marker) + "\n")
 
     def boom(_path):
         raise AssertionError("full read of a stub")
 
     monkeypatch.setattr(sessions.seam, "load_raw_entries", boom)
-    assert [r["type"] for r in sessions._cheap_entries(stub)] == ["user", "system"]
+    got = sessions._cheap_entries(stub)
+    assert got[0] == first
+    assert got[-1] == last
+    assert len(got) < n_filler // 2
