@@ -231,7 +231,7 @@ const t = s => (s ? Date.parse(s) : NaN);
 const short = id => id.slice(0, 8);
 const fmtTime = ms => new Date(ms).toLocaleString([], {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"});
 const fmtClock = ms => new Date(ms).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-const fmtDay = ms =>new Date(ms).toLocaleDateString([], {weekday: "short", month: "2-digit", day: "2-digit"});
+const fmtDay = ms => new Date(ms).toLocaleDateString([], {weekday: "short", month: "2-digit", day: "2-digit"});
 function fmtDur(ms) {
   const m = Math.round(ms / 60000);
   if (m < 1) return "<1m";
@@ -453,16 +453,21 @@ function drawChart() {
   const labelRoom = new Map();
   const byLane = new Map();
   for (const s of shown) { if (!byLane.has(s.lane)) byLane.set(s.lane, []); byLane.get(s.lane).push(s); }
-  // Each lane's latest session is on the frontier. While that column is open its id is
-  // already there, so the chart marks it with a diamond instead of a second id pill.
+  // A session the open frontier column lists already shows its id there, so the chart
+  // marks it with a diamond instead of a second id pill. Which sessions those are
+  // depends on the mode: each lane's latest in lanes mode, each chain's latest when
+  // sorted.
   const marked = new Set();
+  if (!frontierCollapsed && frontierMode !== "lanes") {
+    for (const e of frontierEntries()) marked.add(e.session);
+  }
   for (const ls of byLane.values()) {
     ls.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
     ls.forEach((s, i) => {
       const next = ls[i + 1];
       labelRoom.set(s.id, !next || x(next.vis[0][0]) - x(s.vis[s.vis.length - 1][1]) > (chartOpen.has(s.id) ? 64 : 34));
     });
-    if (!frontierCollapsed) {
+    if (!frontierCollapsed && frontierMode === "lanes") {
       const end = s => s.vis[s.vis.length - 1][1];
       marked.add(ls.reduce((a, b) => (end(b) > end(a) ? b : a)).id);
     }
@@ -555,7 +560,7 @@ try {
 function setFrontierMode(m) {
   frontierMode = m;
   try { localStorage.setItem(MODE_KEY, m); } catch (e) { /* storage blocked */ }
-  if (alignLanes) { relayout(); redraw(); } else drawFrontier();
+  relayout(); drawChart(); drawFrontier();
 }
 // Aligned lanes: in a sorted mode, the chart gives each pane chain a lane of its own,
 // in the frontier's order (a project header takes a lane too), so every frontier row
@@ -855,7 +860,7 @@ document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
   wrap.addEventListener("wheel", ev => {
     if (!ev.ctrlKey && !ev.metaKey) return;
     ev.preventDefault();
-    pending += ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+    pending += ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? wrap.clientHeight : 1);
     at = ev.clientX - wrap.getBoundingClientRect().left;
     if (queued) return;
     queued = true;
