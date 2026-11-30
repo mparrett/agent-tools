@@ -640,3 +640,17 @@ def test_cheap_read_of_an_archive_stub_reads_head_and_tail_of_the_original(tmp_p
     assert got[0] == first
     assert got[-1] == last
     assert len(got) < n_filler // 2
+
+
+def test_cheap_read_of_a_stub_with_a_damaged_archive_falls_back_to_the_stub(tmp_path):
+    first = {"type": "user", "sessionId": S_MAIN, "timestamp": ts(0)}
+    body = "".join(json.dumps({"type": "assistant", "n": i}) + "\n" for i in range(5000))
+    archive = tmp_path / "s.jsonl.zst"
+    whole = _zstd_compress(body.encode())
+    mid = len(whole) // 2
+    # Zeroed bytes mid-frame fail mid-read; a plain truncation ends silently.
+    archive.write_bytes(whole[:mid] + bytes(64) + whole[mid + 64 :])
+    marker = {"type": "system", "transcriptArchive": {"path": str(archive)}}
+    stub = tmp_path / "s.jsonl"
+    stub.write_text(json.dumps(first) + "\n" + json.dumps(marker) + "\n")
+    assert [r["type"] for r in sessions._cheap_entries(stub)] == ["user", "system"]

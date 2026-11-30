@@ -278,23 +278,26 @@ def _stub_head_tail_entries(path: Path) -> list[dict]:
     so this decompresses it all, but parses only the bounded head and tail;
     parsing every record is what made a full read of a large archive slow."""
     head: list[str] = []
-    tail: deque[str] = deque()
+    tail: deque[tuple[str, int]] = deque()
     head_size = tail_size = 0
     try:
         with seam.open_transcript(path, errors="replace") as fh:
             for line in fh:
+                n = len(line.encode())
                 if head_size < HEAD_BYTES:
                     head.append(line)
-                    head_size += len(line)
+                    head_size += n
                     continue
-                tail.append(line)
-                tail_size += len(line)
+                tail.append((line, n))
+                tail_size += n
                 while tail_size > TAIL_BYTES and len(tail) > 1:
-                    tail_size -= len(tail.popleft())
-    except OSError:
-        return []
+                    tail_size -= tail.popleft()[1]
+    # A damaged archive fails mid-stream with the zstd library's own error class,
+    # which isn't an OSError; one bad archive mustn't abort a whole listing.
+    except Exception:
+        return _head_entries(path, HEAD_BYTES + TAIL_BYTES + 1)
     out = []
-    for ln in (*head, *tail):
+    for ln in (*head, *(line for line, _ in tail)):
         try:
             rec = json.loads(ln)
         except ValueError:
