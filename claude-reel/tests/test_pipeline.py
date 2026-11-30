@@ -2,6 +2,7 @@
 imported, so claude-ls isn't required to run these)."""
 
 import json
+import re
 
 from claude_reel.curate import curate
 from claude_reel.extract import derive_tool_summary, extract
@@ -635,6 +636,10 @@ def test_theme_toggle_and_both_palettes_ship_with_every_deck(tmp_path):
         side = "light" if name in THEMES["light"] else "dark"
         assert f":root[data-theme='{name}'] {{ " in html and f"color-scheme: {side};" in html
     assert "@media (prefers-color-scheme: light)" in html
+    # The menu (the way to choose without a keyboard) has a swatch for every palette.
+    assert 'id="tmenu"' in html
+    swatches = json.loads(re.search(r"SW = (\{.*?\});", html).group(1))
+    assert sorted(swatches) == sorted(PALETTES)
 
     def contrast(a, b):
         def lum(h):
