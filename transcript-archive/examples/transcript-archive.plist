@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A daily LaunchAgent for transcript-archive. Replace AGENT_TOOLS with your
+     agent-tools clone and HOME_DIR with your home directory, then:
+
+       cp transcript-archive.plist ~/Library/LaunchAgents/local.transcript-archive.plist
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.transcript-archive.plist
+
+     `launchctl kickstart gui/$(id -u)/local.transcript-archive` runs it now. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.transcript-archive</string>
+  <!-- A bare `older-than` reads cleanupPeriodDays and archives ahead of Claude
+       Code's cleanup, so changing that setting needs no change here, and missed
+       runs have slack before anything is lost. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>AGENT_TOOLS/bin/transcript-archive</string>
+    <string>--older-than</string>
+    <string>--apply</string>
+  </array>
+  <!-- launchd starts with a bare PATH. The archiver needs Python 3.11+ and the
+       zstd CLI, which on macOS usually come from Homebrew. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <!-- Daily at 03:15. A run missed while the machine slept fires on wake. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>15</integer>
+  </dict>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>HOME_DIR/Library/Logs/transcript-archive.log</string>
+  <key>StandardErrorPath</key>
+  <string>HOME_DIR/Library/Logs/transcript-archive.log</string>
+</dict>
+</plist>
