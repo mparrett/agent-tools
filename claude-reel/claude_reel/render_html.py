@@ -29,9 +29,13 @@ body {
   color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; line-height: 1.6;
 }
 .app { display: flex; flex-direction: column; height: 100vh; }
+/* iOS Safari's 100vh is the viewport with its toolbars hidden, so the bottom rail sat
+   under them; dvh tracks what is actually visible. */
+@supports (height: 100dvh) { .app { height: 100dvh; } }
 .topbar {
   flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 13px 22px; border-bottom: 1px solid var(--line);
+  padding: calc(13px + env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 13px max(22px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
   background: var(--bar); backdrop-filter: blur(6px);
 }
 .brand { display: flex; align-items: baseline; gap: 9px; font-family: var(--mono); }
@@ -42,6 +46,7 @@ body {
 .session { display: flex; gap: 18px; font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
 .session .t { color: var(--cyan); }
 @media (max-width: 760px){ .session { display: none; } }
+.tools { display: flex; align-items: center; white-space: nowrap; }
 .theme { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; margin-right: 12px; cursor: pointer; }
 .theme:hover { color: var(--amber); }
 .counter { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -159,7 +164,7 @@ h1.title {
 .nav.help { font-family: var(--mono); font-size: 0.95rem; color: var(--muted); opacity: 0.6; }
 .nav.help:hover { opacity: 1; color: var(--amber); }
 .kb { position: fixed; z-index: 7; pointer-events: none; transform: translateX(-50%); white-space: nowrap; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; color: var(--ink); background: var(--surface2); border: 1px solid var(--amber-d); border-radius: 5px; padding: 2px 6px; box-shadow: 0 4px 12px var(--shadow); }
-.keys { position: fixed; z-index: 7; right: 22px; bottom: 76px; display: none; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.74rem; color: var(--ink-soft); }
+.keys { position: fixed; z-index: 7; right: max(22px, env(safe-area-inset-right)); bottom: calc(76px + env(safe-area-inset-bottom)); display: none; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.74rem; color: var(--ink-soft); }
 .keys.on { display: block; }
 .keys table { border-collapse: collapse; }
 .keys td { padding: 2px 0; }
@@ -191,8 +196,8 @@ h1.title {
 .dens:hover { color: var(--amber); }
 /* On a phone the rail's buttons would squeeze the progress bar away. */
 @media (max-width: 520px) { .dens-k { display: none; } .rail { gap: 10px; } }
-/* The top bar repeats the slide counter, so the rail's copy goes first. */
-@media (max-width: 360px) { .rail .pos { display: none; } }
+/* On the narrowest phones the progress bar goes; the count beside it stays. */
+@media (max-width: 360px) { .rail .track { display: none; } .theme .slot { display: none; } }
 .track { flex: 1 1 auto; max-width: 480px; height: 4px; background: var(--line); border-radius: 100px; overflow: hidden; }
 .fill { height: 100%; width: 0; background: var(--amber); transition: width 0.2s ease; }
 .pos { flex: 0 0 auto; min-width: 62px; text-align: right; font-family: var(--mono); font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -213,7 +218,7 @@ h1.title {
 .sub-body .cmd { display: flex; gap: 8px; align-items: center; }
 .sub-body .cmd code { flex: 1 1 auto; font-family: var(--mono); font-size: 0.76rem; color: var(--cyan); background: var(--surface2); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; overflow-x: auto; white-space: nowrap; }
 .copy { font-family: var(--mono); font-size: 0.7rem; color: var(--amber); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; cursor: pointer; }
-.find { position: fixed; top: 58px; right: 22px; z-index: 5; display: none; align-items: center; gap: 8px; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+.find { position: fixed; top: calc(58px + env(safe-area-inset-top)); right: max(22px, env(safe-area-inset-right)); z-index: 5; display: none; align-items: center; gap: 8px; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow); font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
 .find.on { display: flex; }
 .find input { width: min(260px, 50vw); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .find input:focus { outline: 1px solid var(--amber); }
@@ -238,6 +243,23 @@ h1.title {
 .live.on { color: var(--amber); border-color: var(--amber-d); }
 .live.on::before { content: '● '; }
 .hit > summary, .hit.say, .hit .row { box-shadow: inset 2px 0 0 var(--amber); background: var(--surface2); }
+/* Phone and touch overrides: last, so they win over the base rules above. */
+/* A phone's top bar fits on one row only without the tag and with tighter margins. */
+@media (max-width: 520px) {
+  .topbar { gap: 10px; padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+  .brand .tag { display: none; }
+  /* The rail shows the same count, and the top bar has no room for both. */
+  .topbar .counter { display: none; }
+  .brand, .live { white-space: nowrap; }
+  .inner { padding-left: 20px; padding-right: 20px; }
+  .reply { padding: 8px max(14px, env(safe-area-inset-left)) 8px max(14px, env(safe-area-inset-right)); }
+}
+/* iOS zooms into any input under 16px when it takes focus; touch also wants 44px targets. */
+@media (pointer: coarse) {
+  .reply textarea, .find input { font-size: 16px; }
+  .dens { height: 44px; }
+  .theme { padding: 8px 10px; }
+}
 """
 
 # The original warm pair (dark "ember", light "cream") plus six after daisyUI v5's
@@ -470,7 +492,12 @@ THEME_JS = """
 (function () {
   var R = window.reelTheme, btn = document.getElementById('theme'), SLOTS = ['auto', 'light', 'dark', 'pick'];
   var LABELS = __LABELS__, s = R.read();
-  function paint(){ var n = s[R.side(s)]; btn.textContent = s.slot + ' · ' + (LABELS[n] || n); }
+  // The slot is its own span so the narrowest screens can drop it and keep the theme.
+  function paint(){
+    var n = s[R.side(s)], slot = document.createElement('span');
+    slot.className = 'slot'; slot.textContent = s.slot + ' · ';
+    btn.textContent = ''; btn.append(slot, LABELS[n] || n);  // not replaceChildren: iOS < 14 lacks it
+  }
   function commit(){ R.save(s); R.apply(s); paint(); }
   function nextSlot(){ s.slot = SLOTS[(SLOTS.indexOf(s.slot) + 1) % SLOTS.length]; commit(); }
   function nextTheme(){
@@ -790,6 +817,11 @@ REPLY_JS = """
 (function () {
   var form = document.getElementById('reply'), box = document.getElementById('rtext');
   var btn = form.querySelector('button'), stat = document.getElementById('rstat');
+  // The full hint wraps and gets cut off on a phone; it follows rotation both ways.
+  var hint = box.placeholder, narrow = window.matchMedia && matchMedia('(max-width: 520px)');
+  function fitHint(){ box.placeholder = narrow && narrow.matches ? 'Reply to Claude' : hint; }
+  if (narrow && narrow.addEventListener) narrow.addEventListener('change', fitHint);
+  fitHint();
   function grow(){ box.style.height = 'auto'; box.style.height = box.scrollHeight + 'px'; }
   function say(t, err){ stat.textContent = t; stat.className = 'rstat' + (err ? ' err' : ''); }
   box.addEventListener('input', grow);
@@ -1263,7 +1295,7 @@ def render(
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>claude-reel — {_esc(meta.get("project") or "recap")}</title>
 <script>{THEME_HEAD_JS}</script>
 <style>{THEME_CSS}{CSS}</style>
@@ -1272,7 +1304,7 @@ def render(
   <div class="topbar">
     <div class="brand"><span class="disc">◉</span><span class="name">claude<b>·</b>reel</span><span class="tag">recap</span>{badge}</div>
     <div class="session" id="sess">{session_meta}</div>
-    <div><button class="theme" id="theme" data-keys="t · T" title="Theme slot: auto, light, dark, pick (t); the theme in it (Shift+T or Shift+click)">auto</button><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
+    <div class="tools"><button class="theme" id="theme" data-keys="t · T" title="Theme slot: auto, light, dark, pick (t); the theme in it (Shift+T or Shift+click)">auto</button><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
   </div>
   <div class="reel" id="reel">
     {"".join(slides_html)}
