@@ -82,11 +82,13 @@ def turn_starter(entry):
     if kind in _AUTO_ORIGIN_KINDS:
         return _AUTO_ORIGIN_KINDS[kind]
     head = text.lstrip()
+    # Ride-alongs first: in an older transcript, a meta row inside someone's turn may
+    # carry starter-looking text without starting anything.
+    if entry.get("isMeta") or head.startswith(_RIDE_ALONG_PREFIXES):
+        return None
     for prefix, label in _TEXT_STARTERS:
         if head.startswith(prefix):
             return label
-    if entry.get("isMeta") or head.startswith(_RIDE_ALONG_PREFIXES):
-        return None
     # No origin fields: an older transcript, a typed /command or `!` input. Unmarked.
     return HUMAN
 

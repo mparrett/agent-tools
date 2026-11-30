@@ -263,3 +263,17 @@ def test_turns_split_when_some_were_automated():
     assert "47t +270 auto" in out
     assert "  5t" in out and "5t +" not in out
     assert "  4t" in out  # no human_turns recorded: the total alone
+
+
+def test_a_session_nothing_replaced_is_never_hollow():
+    # No datable activity: the frontier skips it, but no newer session replaced it.
+    g = build_session_graph(
+        [
+            _burst("aaaa1111", "2026-07-01T09:00:00Z", "2026-07-01T09:30:00Z"),
+            _rec("bbbb2222", repos=["/x/webapp"]),
+        ]
+    )
+    c = _console()
+    render_timeline(g, c)
+    rows = {ln.split()[1]: ln.split()[0] for ln in _out(c).splitlines() if "2222" in ln}
+    assert rows["bbbb2222"] == "●"

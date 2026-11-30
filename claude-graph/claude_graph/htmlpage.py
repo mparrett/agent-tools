@@ -670,8 +670,11 @@ function drawChart() {
     if (!chains.has(root)) chains.set(root, []);
     chains.get(root).push(s);
   }
+  // Every member but a chain's newest has been /cleared into a newer session.
+  const superseded = new Set();
   for (const members of chains.values()) {
     members.sort((a, b) => a.startMs - b.startMs);
+    for (let i = 0; i < members.length - 1; i++) superseded.add(members[i].id);
     for (let i = 1; i < members.length; i++) {
       const a = members[i - 1], b = members[i];
       const ya = laneY(a.lane) + LANE_H / 2, yb = laneY(b.lane) + LANE_H / 2;
@@ -734,7 +737,7 @@ function drawChart() {
     }
     // In a sorted frontier mode every session ends in a diamond: ◆ on the frontier,
     // ◇ superseded (its pane moved on), matching the CLI timeline's gutter marks.
-    const hollow = !marked.has(s.id) && !frontierCollapsed && frontierMode !== "lanes";
+    const hollow = !marked.has(s.id) && superseded.has(s.id) && !frontierCollapsed && frontierMode !== "lanes";
     if ((marked.has(s.id) || hollow) && !chartOpen.has(s.id)) {
       const cx = x(last) + 9, c = color.get(s.project || "?");
       const d = el("svg:path", {d: `M${cx},${y - 6} L${cx + 6},${y} L${cx},${y + 6} L${cx - 6},${y} Z`,

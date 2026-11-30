@@ -147,3 +147,7 @@ def test_fieldless_peer_and_task_rows_are_recognised_by_their_text():
     peer = user("Another Claude session sent a message: <cross-session-message …")
     assert turn_starter(peer) == "peer"
     assert turn_starter(user("<task-notification> <task-id>b1</task-id>")) == "task"
+
+
+def test_a_meta_row_inside_a_turn_starts_nothing_even_with_starter_text():
+    assert turn_starter(user("<task-notification> <task-id>b1</task-id>", isMeta=True)) is None

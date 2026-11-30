@@ -396,7 +396,7 @@ def _gutter(rec, others, lanes, styles, width, *, own_glyph="●"):
 
 
 def _emit_timeline_row(
-    console, rec, recs, lanes, styles, width, links, fd, show_subagents, compact, latest=False
+    console, rec, recs, lanes, styles, width, links, fd, show_subagents, compact, mark="●"
 ):
     """One session's timeline row plus its continuation lines (quote, links,
     expanded subagents), all behind the lane gutter."""
@@ -407,10 +407,7 @@ def _emit_timeline_row(
     # across days is timed by its last activity and tagged `since <start>`.
     started = _local(rec.start)
     multiday = started and at and started.date() != at.date()
-    # ◆ is on the frontier (its pane's latest session, as `claude-graph frontier`
-    # lists); ◇ is superseded, its pane /cleared into a newer one. The HTML chart ends
-    # each session's bars in the same pair.
-    line = _gutter(rec, others, lanes, styles, width, own_glyph="◆" if latest else "◇")
+    line = _gutter(rec, others, lanes, styles, width, own_glyph=mark)
     line.append(f" {rec.id[:8]}  ")
     if at is None:
         line.append("?", style=TIME_STYLE)
@@ -475,7 +472,7 @@ def _emit_timeline_row(
             console.print(st, markup=False)
 
 
-def render_timeline(graph, console, *, show_subagents=False, compact=False):
+def render_timeline(graph, console, *, show_subagents=False, compact=False, since=None):
     """Timeline view: every loaded session, newest first, day-bucketed, with the
     concurrency lane gutter and shared-artifact link annotations."""
     from .timeline import assign_lanes, frontier, peak_concurrency, session_links
@@ -499,7 +496,17 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
             styles[p] = PROJECT_PALETTE[len(styles) % len(PROJECT_PALETTE)]
     links = session_links(graph)
     fd = _file_display(graph)
-    latest = {e["session"] for e in frontier(recs)}
+    # ◆ is on the frontier: its pane's latest session, as `claude-graph frontier` and
+    # the HTML chart list it for this window (hence `since`). ◇ is superseded: a newer
+    # session of the same pane exists. Neither (●) is a session with no datable
+    # activity or none in the window, which the frontier skips but nothing replaced.
+    latest = {e["session"] for e in frontier(recs, since=since)}
+    superseded = set()
+    panes: dict = {}
+    for r in dated:
+        panes.setdefault(r.origin or r.id, []).append(r)
+    for members in panes.values():
+        superseded.update(r.id for r in members[:-1])  # `dated` is oldest first
 
     # Digest line: the window at a glance, incl. the concurrency high-water mark.
     peak, peak_at = peak_concurrency(recs)
@@ -536,14 +543,14 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
             fd,
             show_subagents,
             compact,
-            latest=rec.id in latest,
+            mark="◆" if rec.id in latest else "◇" if rec.id in superseded else "●",
         )
 
     console.print("")
     legend = Text(MARGIN)
     legend.append(
         "◆ on the frontier · ◇ superseded: its pane was /cleared into a newer session"
-        " · │ also working then"
+        " · ● other · │ also working then"
         " · lanes = wall-clock overlap",
         style="dim",
     )
