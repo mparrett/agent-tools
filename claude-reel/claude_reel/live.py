@@ -181,8 +181,10 @@ def make_handler(
     reply_note=None,
     check=None,
     tailnet: str | None = None,
+    home: str | None = None,
 ):
-    """`sender(text)` delivers a reply and returns whether the session has recorded it
+    """`home` is the deck's link back to the multi-session index, if any.
+    `sender(text)` delivers a reply and returns whether the session has recorded it
     yet (raising send.SendError when it can't deliver);
     without one there is no reply bar, and `reply_note` says why. `check` names where
     to look when a reply is never recorded (the session's attach command)."""
@@ -285,6 +287,7 @@ def make_handler(
                 reply_note=reply_note,
                 img=builder.img,
                 lazy=builder.stash,
+                home=home,
             ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")

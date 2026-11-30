@@ -107,11 +107,43 @@ def _live(path, build_deck, args) -> int:
     return 0
 
 
+def _agents(args) -> int:
+    from . import multi
+    from .tailnet import TailnetError
+
+    def build_for(path):
+        def build():
+            reel = extract(path, context=args.context == "chips", subagents=args.subagents)
+            reel["beats"] = _filter_beats(reel["beats"], args.tail, args.since)
+            return curate(reel, density=args.density)
+
+        return build
+
+    def reply_for(path):
+        return _reply_target(path) if not args.no_reply else (None, None, None)
+
+    def ready(url, tailnet_url=None):
+        print(f"claude-reel: sessions at {url}  (Ctrl+C to stop)", flush=True)
+        if tailnet_url:
+            print(f"claude-reel: on the tailnet at {tailnet_url}", flush=True)
+        if args.open:
+            webbrowser.open(url)
+
+    try:
+        multi.serve(build_for, reply_for, port=args.port, on_ready=ready, tailscale=args.tailscale)
+    except TailnetError as e:
+        print(f"claude-reel: --tailscale: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         prog="claude-reel", description="Render a Claude session as a slideshow."
     )
-    p.add_argument("target", help="session id / substring, or a path to a transcript .jsonl")
+    p.add_argument(
+        "target", nargs="?", help="session id / substring, or a path to a transcript .jsonl"
+    )
     p.add_argument(
         "--tail", type=int, metavar="N", help="only the last N beats (catch up on the tail)"
     )
@@ -164,15 +196,25 @@ def main(argv=None) -> int:
         action="store_true",
         help="--live without the reply bar (read-only, even for a background session)",
     )
+    p.add_argument(
+        "--agents",
+        action="store_true",
+        help="SPIKE: serve every running session (`claude agents --json`) from one"
+        " server: an index, and each session's live deck built when opened",
+    )
     p.add_argument("--version", action="version", version=f"claude-reel {__version__}")
     args = p.parse_args(argv)
 
+    if args.agents:
+        return _agents(args)
+    if not args.target:
+        p.error("a session is required (or --agents)")
     path = sessions.resolve_session(args.target)
     if path is None:
         print(f"claude-reel: no session matching '{args.target}'", file=sys.stderr)
         return 1
 
-    if args.tailscale and not args.live:
+    if args.tailscale and not (args.live or args.agents):
         print("claude-reel: --tailscale goes with --live", file=sys.stderr)
         return 2
     if args.live and (args.reel or args.out):
