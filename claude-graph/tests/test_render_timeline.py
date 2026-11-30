@@ -189,3 +189,31 @@ def test_frontier_view_recent_and_by_project():
     render_frontier(g, frontier(recs), c, by="project", now=now)
     out = _out(c)
     assert out.index("── alpha · 1 · 30m ago") < out.index("── beta · 1 · 1h ago")
+
+
+def test_timeline_keeps_a_one_column_left_margin():
+    # The lane gutter used to start at column 0, flush against the terminal edge.
+    g = build_session_graph(
+        [
+            _burst(
+                "aaaa1111",
+                "2026-07-01T09:00:00Z",
+                "2026-07-01T10:00:00Z",
+                repos=["/x/webapp"],
+                first_user="fix the login flow",
+            )
+        ]
+    )
+    c = _console()
+    render_timeline(g, c)
+    lines = [ln for ln in _out(c).splitlines() if ln.strip()]
+    # One session, one lane: every line's second character is already content.
+    assert lines and all(ln[0] == " " and ln[1] != " " for ln in lines), lines
+    assert any(ln.startswith(" ●") for ln in lines)
+    assert any(ln.startswith(" ── ") for ln in lines)
+
+
+def test_empty_timeline_message_keeps_the_margin():
+    c = _console()
+    render_timeline(build_session_graph([]), c)
+    assert _out(c).startswith(" no sessions")
