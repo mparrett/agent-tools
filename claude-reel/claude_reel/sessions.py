@@ -12,9 +12,7 @@ transcripts live under `<project>/<session-id>/subagents/`, so a non-recursive
 
 from pathlib import Path
 
-
-def projects_dir() -> Path:
-    return Path.home() / ".claude" / "projects"
+from .archive import projects_dir
 
 
 def iter_session_files():

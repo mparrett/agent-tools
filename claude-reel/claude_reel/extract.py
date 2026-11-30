@@ -17,6 +17,8 @@ import json
 import re
 from pathlib import Path
 
+from .archive import iter_text_lines
+
 MAX_RESULT_CHARS = 20_000
 
 # Synthetic "user" messages Claude injects that aren't the human's prompt. A user_say
@@ -76,15 +78,14 @@ def split_pastes(text: str) -> list:
 
 
 def _iter_lines(path: Path):
-    with path.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                yield json.loads(line)
-            except json.JSONDecodeError:
-                continue
+    for line in iter_text_lines(path):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            yield json.loads(line)
+        except json.JSONDecodeError:
+            continue
 
 
 def _drop_user_text(role, text, is_meta) -> bool:

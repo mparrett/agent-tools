@@ -32,7 +32,13 @@ HERE = Path(__file__).resolve().parent
 # v20 is the first ccusage that reports every agent (codex, gemini, grok, ...)
 # in one daily table; the 15.x global install reports Claude only.
 CCUSAGE = ["npx", "-y", "ccusage@20.0.26"]
-CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
+_CLAUDE_CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
+CLAUDE_PROJECTS = Path(os.environ.get("CLAUDE_PROJECTS_DIR") or _CLAUDE_CONFIG / "projects").expanduser()
+# A local tool may move old transcripts here as <key>/<sid>.jsonl.zst, leaving a
+# stub in the store. Mirrors the store's layout.
+CLAUDE_ARCHIVE = Path(
+    os.environ.get("CLAUDE_TRANSCRIPT_ARCHIVE_DIR") or _CLAUDE_CONFIG / "transcript-archive"
+).expanduser()
 CODEX_SESSIONS = Path.home() / ".codex" / "sessions"
 # Stray ScheduleWakeup calls predate real /loop use by weeks; the shaded
 # "/loop active" region starts at the first day with at least this many.
@@ -128,6 +134,34 @@ def project_label(folder, prefix, known):
     return next((k for k in known if rest == k or rest.startswith(k + "-")), rest)
 
 
+def claude_transcripts():
+    """(root, path) for every transcript in the store, then every archived one.
+
+    An archived session's stub holds only its head, so the archive is where its
+    requests and wakeups are. Reading both double-counts nothing: the scan
+    dedupes on message and tool ids, which a stub, its archive and a restored
+    original all share. Restore's `.stub-<ts>.jsonl` copies aren't scanned."""
+    for f in CLAUDE_PROJECTS.rglob("*.jsonl"):
+        yield CLAUDE_PROJECTS, f
+    if not CLAUDE_ARCHIVE.is_dir():
+        return
+    try:
+        from compression import zstd  # noqa: F401  (3.14+)
+    except ImportError:
+        print("usage-viz: archived transcripts skipped (reading them needs Python 3.14+)", file=sys.stderr)
+        return
+    for f in CLAUDE_ARCHIVE.rglob("*.jsonl.zst"):
+        yield CLAUDE_ARCHIVE, f
+
+
+def open_transcript(path):
+    if path.name.endswith(".zst"):
+        from compression import zstd
+
+        return zstd.open(path, "rb")
+    return path.open("rb")
+
+
 def scan_claude(requests):
     """One pass over Claude Code transcripts, by local day: ScheduleWakeup/CronCreate
     calls, and (when requests is set) model requests per model and per project. Both
@@ -136,9 +170,9 @@ def scan_claude(requests):
     labels = project_labels() if requests else None
     seen_tools, seen_msgs = set(), set()
     wake, by_model, by_project = Counter(), defaultdict(Counter), defaultdict(Counter)
-    for f in CLAUDE_PROJECTS.rglob("*.jsonl"):
-        project = project_label(f.relative_to(CLAUDE_PROJECTS).parts[0], *labels) if labels else None
-        with f.open("rb") as fh:
+    for root, f in claude_transcripts():
+        project = project_label(f.relative_to(root).parts[0], *labels) if labels else None
+        with open_transcript(f) as fh:
             for line in fh:
                 is_wake = b'"ScheduleWakeup"' in line or b'"CronCreate"' in line
                 # Nearly every assistant line carries usage, so counting requests

@@ -63,8 +63,9 @@ is_wrapper_text = _cl.is_wrapper_text
 
 
 def projects_dir() -> Path:
-    """The Claude Code session store (`~/.claude/projects`) — claude-ls's default base."""
-    return Path.home() / ".claude" / "projects"
+    """The Claude Code session store — claude-ls's default base: $CLAUDE_PROJECTS_DIR,
+    else $CLAUDE_CONFIG_DIR/projects, else `~/.claude/projects`."""
+    return _cl.claude_projects_dir()
 
 
 def iter_session_files():

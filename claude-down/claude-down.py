@@ -38,9 +38,13 @@ POLL_SECONDS = 5
 CMD_TIMEOUT_SECONDS = 120
 # Transcripts are filed under the directory a session started in, which need not
 # be its cwd now, so the lookup globs every project. Override for tests.
+# CLAUDE_PROJECTS_DIR and CLAUDE_CONFIG_DIR are the names other transcript readers
+# share; CLAUDE_DOWN_PROJECTS_DIR stays as this tool's own override.
 PROJECTS_DIR = Path(
-    os.environ.get("CLAUDE_DOWN_PROJECTS_DIR") or Path.home() / ".claude" / "projects"
-)
+    os.environ.get("CLAUDE_DOWN_PROJECTS_DIR")
+    or os.environ.get("CLAUDE_PROJECTS_DIR")
+    or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+).expanduser()
 # Enough tail to hold several entries; a single tool result can run long.
 TAIL_BYTES = 256 * 1024
 # The plan's numbering is by quiet time, which reshuffles as sessions work, so a
