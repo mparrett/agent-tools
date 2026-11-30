@@ -473,7 +473,7 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
 
     recs = list(graph.records.values())
     if not recs:
-        console.print("no sessions in this window.", style="dim", markup=False)
+        console.print(f"{MARGIN}no sessions in this window.", style="dim", markup=False)
         return
     dated = sorted((r for r in recs if _anchor(r)), key=_anchor)
     rows = list(reversed(dated)) + [r for r in recs if not _anchor(r)]

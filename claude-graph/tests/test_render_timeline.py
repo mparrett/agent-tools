@@ -207,6 +207,13 @@ def test_timeline_keeps_a_one_column_left_margin():
     c = _console()
     render_timeline(g, c)
     lines = [ln for ln in _out(c).splitlines() if ln.strip()]
-    assert lines and all(ln.startswith(" ") and not ln.startswith("  ─") for ln in lines)
+    # One session, one lane: every line's second character is already content.
+    assert lines and all(ln[0] == " " and ln[1] != " " for ln in lines), lines
     assert any(ln.startswith(" ●") for ln in lines)
     assert any(ln.startswith(" ── ") for ln in lines)
+
+
+def test_empty_timeline_message_keeps_the_margin():
+    c = _console()
+    render_timeline(build_session_graph([]), c)
+    assert _out(c).startswith(" no sessions")
