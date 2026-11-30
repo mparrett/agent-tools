@@ -130,7 +130,8 @@ def _cmd_timeline(cutoff, project, limit, show_subagents, console, compact=False
     if sink:
         sink(graph_to_doc(graph, window_total=total, window_start=cutoff))
     else:
-        render_timeline(graph, console, show_subagents=show_subagents, compact=compact)
+        since = datetime.fromtimestamp(cutoff, timezone.utc) if cutoff is not None else None
+        render_timeline(graph, console, show_subagents=show_subagents, compact=compact, since=since)
         _truncation_note(console, len(recs), total)
     return 0
 
