@@ -161,6 +161,18 @@ svg text { fill: var(--muted); font-size: 11px; }
 .seg { cursor: pointer; }
 .lineage { stroke: var(--muted); stroke-dasharray: 3 3; fill: none; }
 .edge { stroke: var(--sel); stroke-width: 1.5; fill: none; opacity: .8; }
+/* Ambient links (links: cross-project / all): faint until hovered. */
+.edge.ambient { stroke-width: 1.2; opacity: .3; cursor: help; }
+.edge.ambient:hover { stroke-width: 2.5; opacity: 1; }
+.hright { display: inline-flex; gap: 8px; align-items: flex-start; flex: none; }
+#help { font: inherit; font-size: 12px; width: 26px; height: 24px; border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--panel); color: var(--fg); cursor: pointer; }
+#guide { max-width: 640px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); color: var(--fg);
+  padding: 16px 22px; font-size: 13px; line-height: 1.5; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+#guide::backdrop { background: rgba(0,0,0,.3); }
+#guide h2 { font-size: 16px; margin: 0 0 6px; } #guide h3 { font-size: 13px; margin: 14px 0 4px; }
+#guide ul { padding-left: 18px; margin: 4px 0; } #guide li { margin: 3px 0; } #guide p { margin: 4px 0; }
+#guide .gclose { position: absolute; top: 8px; right: 10px; font-size: 18px; background: none; border: 0; color: var(--muted); cursor: pointer; }
 .dim { opacity: .18; }
 .chosen .seg { stroke: var(--hl); stroke-width: 1.5; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 0; }
@@ -196,13 +208,20 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
     <h1>__TITLE__</h1>
     <div class="sub" id="summary"></div>
   </div>
-  <span class="seg-toggle" id="theme" title="theme">
-    <button data-theme="auto">auto</button><button data-theme="light">light</button><button data-theme="dark">dark</button>
+  <span class="hright">
+    <button id="help" title="what the controls and marks do">?</button>
+    <span class="seg-toggle" id="theme" title="theme">
+      <button data-theme="auto">auto</button><button data-theme="light">light</button><button data-theme="dark">dark</button>
+    </span>
   </span>
 </header>
 <div class="controls">
   <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="32">
   <button id="clear">clear selection</button>
+  <span class="meta">links:</span>
+  <span class="seg-toggle" id="links">
+    <button data-links="selection" title="arcs for the selected session only">selection</button><button data-links="cross" title="every link between sessions in different projects">cross-project</button><button data-links="all" title="every link">all</button>
+  </span>
   <span class="zoom">
     <span class="meta">zoom:</span>
     <button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button>
@@ -212,6 +231,34 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 <div class="legend" id="legend"><span class="meta">projects:</span></div>
 <div id="chartrow"><div id="chartwrap"><svg id="chart"></svg></div><div id="frontier"></div></div>
 <div class="key" id="key"></div>
+<dialog id="guide">
+  <button class="gclose" title="close">×</button>
+  <h2>Reading the timeline</h2>
+  <p>Each row of the chart is a lane: a slot that sessions running at the same time don't share. Bars are stretches of activity; the thin line between them is a session left open but idle.</p>
+  <h3>Links between sessions</h3>
+  <p>Two sessions are linked when they share a PR, a branch or a file, in any project. Dashed lines are different: they join the sessions of one pane across <code>/clear</code>.</p>
+  <ul>
+    <li><b>links: selection</b>: arcs appear only for the selected session, from it to everything it shares something with, other projects included.</li>
+    <li><b>links: cross-project</b>: every link between sessions in different projects, all at once, drawn faintly.</li>
+    <li><b>links: all</b>: every link, same-project ones too.</li>
+  </ul>
+  <p>Hover a faint arc to see what the two sessions share and to light both ends. A selected session's arcs are always drawn at full strength.</p>
+  <h3>The frontier column</h3>
+  <ul>
+    <li><b>lanes</b>: one row per lane, level with it: the lane's latest session.</li>
+    <li><b>recent</b>: one row per pane chain (a session plus everything <code>/clear</code>ed from it), newest first. There are usually more chains than lanes, because a freed lane gets reused.</li>
+    <li><b>project</b>: the same chains grouped by project; the project touched most recently comes first.</li>
+    <li><b>align</b> (in recent and project): gives each row its own chart lane, in the column's order, so rows sit level with their bars. The chart gets taller.</li>
+    <li>Tap a row for its prompt. A session the column lists ends in a ◆ in the chart instead of an id pill; click the ◆ to show the pill. <b>»</b> collapses the column.</li>
+  </ul>
+  <h3>Ids, zoom, filters</h3>
+  <ul>
+    <li>Id pills (<code>c8…</code>): click to expand and copy the full session id.</li>
+    <li>Zoom: <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
+    <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
+  </ul>
+  <p class="meta">The theme, frontier mode, align and links settings are remembered in this browser.</p>
+</dialog>
 <main>
   <section id="list"></section>
   <aside id="detail"><div class="meta">Select a session in the chart or list.</div></aside>
@@ -331,6 +378,13 @@ let lanes = 1;
 for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 let pxPerHour = Math.max(6, Math.min(80, (window.innerWidth - LEFT - RIGHT) / Math.max(1, (t1 - t0) / 36e5)));
 let selected = null;
+// links: which artifact links the chart draws without a selection. See the guide.
+const LINKS_KEY = "claude-graph-links";
+let linksMode = "selection";
+try {
+  const m = localStorage.getItem(LINKS_KEY);
+  if (["selection", "cross", "all"].includes(m)) linksMode = m;
+} catch (e) { /* storage blocked */ }
 
 const summary = document.getElementById("summary");
 const pk = doc.peak_concurrency || {};
@@ -380,7 +434,7 @@ function keyItem(label, draw) {
 keyItem("active stretch", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)"})));
 keyItem("open, idle", sv => sv.append(el("svg:line", {x1: 2, x2: 26, y1: 7, y2: 7, class: "span"})));
 keyItem("/clear: same pane, next session", sv => sv.append(el("svg:path", {d: "M2,3 C14,3 14,11 26,11", class: "lineage"})));
-keyItem("shares a PR, branch or file with the selection", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
+keyItem("shares a PR, branch or file (the selection's links, or every link under links:)", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
 keyItem("faded: filtered out, or unrelated to the selection", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)", class: "dim"})));
 keyItem("session id: click to toggle and copy", sv => {
   const g = el("svg:g", {class: "pill"});
@@ -512,6 +566,29 @@ function drawChart() {
       pillLayer.append(pill);
     }
     svg.append(grp);
+  }
+  // Ambient links: every edge (or only those between projects), faint, so the shape of
+  // shared work shows without selecting session by session. The selection's own arcs
+  // are drawn at full strength below, so its edges are skipped here.
+  if (linksMode !== "selection") {
+    const layer = el("svg:g");
+    for (const e of doc.edges) {
+      const a = byId.get(e.a), b = byId.get(e.b);
+      if (!a || !b || !a.vis.length || !b.vis.length) continue;
+      if (linksMode === "cross" && (a.project || "?") === (b.project || "?")) continue;
+      if (selected && (e.a === selected || e.b === selected)) continue;
+      const ax = x(a.vis[0][0]), ay = laneY(a.lane) + LANE_H / 2;
+      const bx = x(b.vis[0][0]), by = laneY(b.lane) + LANE_H / 2;
+      const lift = Math.min(60, 10 + Math.abs(bx - ax) / 8);
+      const path = el("svg:path", {d: `M${ax},${ay} Q${(ax + bx) / 2},${Math.min(ay, by) - lift} ${bx},${by}`, class: "edge ambient"});
+      path.append(el("svg:title", {}, short(e.a) + " " + (a.project || "?") + " ↔ " + short(e.b) + " " + (b.project || "?") + "\n" +
+        e.artifacts.map(([k, v]) => k + " " + (k === "file" ? v.split("/").pop() : v)).join(", ")));
+      path.addEventListener("mouseenter", () => { lightLane(e.a, true); lightLane(e.b, true); });
+      path.addEventListener("mouseleave", () => { lightLane(e.a, false); lightLane(e.b, false); });
+      path.addEventListener("click", () => select(e.a));
+      layer.append(path);
+    }
+    svg.append(layer);
   }
   svg.append(pillLayer);
 
@@ -849,6 +926,22 @@ function zoom(f, at) {
   wrap.scrollLeft += edge() + LEFT + hours * pxPerHour - at;
 }
 document.getElementById("zin").addEventListener("click", () => zoom(1.5));
+document.getElementById("help").addEventListener("click", () => document.getElementById("guide").showModal());
+document.querySelector("#guide .gclose").addEventListener("click", () => document.getElementById("guide").close());
+// A click on the backdrop lands on the dialog element itself, outside its content.
+document.getElementById("guide").addEventListener("click", ev => { if (ev.target.id === "guide") ev.target.close(); });
+function paintLinks() {
+  for (const b of document.querySelectorAll("#links button")) b.setAttribute("aria-pressed", String(b.dataset.links === linksMode));
+}
+for (const b of document.querySelectorAll("#links button")) {
+  b.addEventListener("click", () => {
+    linksMode = b.dataset.links;
+    try { localStorage.setItem(LINKS_KEY, linksMode); } catch (e) { /* storage blocked */ }
+    paintLinks();
+    drawChart();
+  });
+}
+paintLinks();
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
 // ⌘/Ctrl + wheel, and trackpad pinch (which Chrome and Firefox deliver as a wheel
 // event with ctrlKey set). A plain wheel still scrolls: taking it would trap the

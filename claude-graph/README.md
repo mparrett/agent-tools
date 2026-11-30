@@ -93,7 +93,7 @@ the JSON document and draws it: a time × lane chart of activity segments, `/cle
 lineage as dashed links, the sessions a selection shares artifacts with as arcs, and a
 filterable session list. A fixed frontier column carries each lane's latest session
 out of the scrolling chart; id pills expand and copy the full session id on click; a
-key explains the marks; and a light/dark/auto toggle is remembered per browser. It writes `$XDG_CACHE_HOME/claude-graph/timeline.html` and
+key explains the marks; a light/dark/auto toggle is remembered per browser; `links:` draws artifact links for the selection only, every cross-project link, or all of them; and a `?` button opens a guide to every control. It writes `$XDG_CACHE_HOME/claude-graph/timeline.html` and
 prints the path; `-o FILE` picks the file (`-o -` for stdout) and `--open` opens it.
 The page reads only the document, so another frontend can do the same.
 
