@@ -11,7 +11,8 @@ Nothing here is required. A store with no stubs is an ordinary store, and a
 reader that doesn't know the format sees a stub as a short, valid transcript.
 
 Readers in this repo that follow it: `claude-ls` (and `claude-graph` and
-`workstream` through it) and `claude-reel`. `usage-viz` takes a shortcut that
+`workstream` through it) and `claude-reel`, through one shared implementation,
+`transcript-archive/transcript_stubs.py`. `usage-viz` takes a shortcut that
 suits only an id-deduplicating tally: it reads every stub and every archive
 under the archive dir, re-archives included, and counts each message id once.
 

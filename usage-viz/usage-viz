@@ -32,13 +32,31 @@ HERE = Path(__file__).resolve().parent
 # v20 is the first ccusage that reports every agent (codex, gemini, grok, ...)
 # in one daily table; the 15.x global install reports Claude only.
 CCUSAGE = ["npx", "-y", "ccusage@20.0.26"]
-_CLAUDE_CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
-CLAUDE_PROJECTS = Path(os.environ.get("CLAUDE_PROJECTS_DIR") or _CLAUDE_CONFIG / "projects").expanduser()
-# A local tool may move old transcripts here as <key>/<sid>.jsonl.zst, leaving a
-# stub in the store. Mirrors the store's layout.
-CLAUDE_ARCHIVE = Path(
-    os.environ.get("CLAUDE_TRANSCRIPT_ARCHIVE_DIR") or _CLAUDE_CONFIG / "transcript-archive"
-).expanduser()
+
+
+def _load_transcript_stubs():
+    """transcript-archive/transcript_stubs.py from this checkout, shared with
+    claude-ls and claude-reel: the store and archive dirs, and zstd reading."""
+    import importlib.util
+
+    if "transcript_stubs" in sys.modules:
+        return sys.modules["transcript_stubs"]
+    env = os.environ.get("TRANSCRIPT_STUBS_PATH")
+    path = Path(env) if env else HERE.parent / "transcript-archive" / "transcript_stubs.py"
+    if not path.is_file():
+        sys.exit(f"usage-viz needs {path} from the same agent-tools checkout (or set TRANSCRIPT_STUBS_PATH)")
+    spec = importlib.util.spec_from_file_location("transcript_stubs", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["transcript_stubs"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_ts = _load_transcript_stubs()
+CLAUDE_PROJECTS = _ts.projects_dir()
+# An archiver may move old transcripts here as <key>/<sid>.jsonl.zst, leaving a
+# stub in the store (transcript-archive/FORMAT.md). Mirrors the store's layout.
+CLAUDE_ARCHIVE = _ts.archive_dir()
 CODEX_SESSIONS = Path.home() / ".codex" / "sessions"
 # Stray ScheduleWakeup calls predate real /loop use by weeks; the shaded
 # "/loop active" region starts at the first day with at least this many.
@@ -145,10 +163,8 @@ def claude_transcripts():
         yield CLAUDE_PROJECTS, f
     if not CLAUDE_ARCHIVE.is_dir():
         return
-    try:
-        from compression import zstd  # noqa: F401  (3.14+)
-    except ImportError:
-        print("usage-viz: archived transcripts skipped (reading them needs Python 3.14+)", file=sys.stderr)
+    if not _ts.zstd_available():
+        print("usage-viz: archived transcripts skipped (reading them needs Python 3.14+ or `zstandard`)", file=sys.stderr)
         return
     for f in CLAUDE_ARCHIVE.rglob("*.jsonl.zst"):
         yield CLAUDE_ARCHIVE, f
@@ -156,9 +172,7 @@ def claude_transcripts():
 
 def open_transcript(path):
     if path.name.endswith(".zst"):
-        from compression import zstd
-
-        return zstd.open(path, "rb")
+        return _ts.zstd_open_binary(path)
     return path.open("rb")
 
 

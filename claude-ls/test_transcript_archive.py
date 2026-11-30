@@ -166,10 +166,32 @@ def test_stub_detected_by_key_not_by_mention(store, tmp_path):
 
 def test_resumed_stub_still_detected(store):
     projects, archive = store
-    tail = "".join(_assistant("x" * 2000, "2026-04-01T00:00:00Z") for _ in range(200))
+    tail = "".join(_assistant("x" * 2000, "2026-04-01T00:00:00Z") for _ in range(2200))
     stub = _stub(projects, _archive(archive), tail=tail)
-    assert stub.stat().st_size > cl._STUB_SCAN_BYTES
+    assert stub.stat().st_size > cl._ts.SCAN_BYTES
     assert cl.is_transcript_stub(stub)
+
+
+def test_marker_after_a_long_first_prompt_is_found(store):
+    # The stub keeps the first prompt whole, so the marker can sit well past a
+    # fixed byte window; detection goes by record position instead.
+    projects, archive = store
+    stub = _stub(projects, _archive(archive))
+    lines = stub.read_text().splitlines(keepends=True)
+    lines[0] = _user("p" * 200_000, "2026-01-01T10:00:00Z", uuid="u1")
+    stub.write_text("".join(lines))
+    assert cl.is_transcript_stub(stub)
+
+
+def test_scan_stops_after_the_second_uuid_record(store):
+    projects, _ = store
+    late = projects / KEY / "late.jsonl"
+    late.write_text(
+        _user("one", "2026-01-01T00:00:00Z", uuid="a")
+        + _assistant("two", "2026-01-01T00:00:01Z").replace('{"type"', '{"uuid": "b", "type"', 1)
+        + _rec(type="system", uuid="c", transcriptArchive={"path": "/nowhere.zst"})
+    )
+    assert not cl.is_transcript_stub(late)
 
 
 def test_full_read_goes_through_to_archive(store):
@@ -198,6 +220,51 @@ def test_missing_archive_reads_stub_and_warns_once(store, capsys):
     assert "first prompt" in texts and "reply one" not in texts
     cl.load_raw_entries(str(stub))
     assert capsys.readouterr().err.count("archive was not found") == 1
+
+
+def test_binary_archive_stream_reads_by_line(store):
+    # usage-viz iterates the binary stream; zstandard's own reader can't.
+    _, archive = store
+    with cl._zstd_open_binary(_archive(archive)) as fh:
+        assert len(list(fh)) == ORIGINAL.count("\n")
+
+
+def test_unreadable_archive_reads_the_stub_alone(store, capsys):
+    projects, archive = store
+    path = _archive(archive)
+    data = bytearray(path.read_bytes())
+    data[12:40] = b"\xff" * 28  # garbage before the first line decodes
+    path.write_bytes(bytes(data))
+    stub = _stub(projects, path, tail=_user("after resume", "2026-04-01T00:00:00Z"))
+    texts = _texts(cl.load_raw_entries(str(stub)))
+    assert texts[0] == "first prompt" and "reply one" not in texts
+    assert texts[-1] == "after resume"
+    assert "could not be read" in capsys.readouterr().err
+
+
+def test_archive_damaged_partway_keeps_what_it_read(store, capsys):
+    projects, archive = store
+    body = "".join(
+        _assistant(f"reply {i} " + "x" * 200, "2026-01-01T10:00:05Z") for i in range(5000)
+    )
+    path = _archive(archive, content=body)
+    whole = path.read_bytes()
+    mid = len(whole) // 2
+    path.write_bytes(whole[:mid] + bytes(64) + whole[mid + 64 :])
+    stub = _stub(projects, path, tail=_user("after resume", "2026-04-01T00:00:00Z"))
+    texts = _texts(cl.load_raw_entries(str(stub)))
+    assert texts[0] == "reply 0 " + "x" * 200 and len(texts) < 5000
+    assert texts[-1] == "after resume"
+    assert "archive is damaged" in capsys.readouterr().err
+
+
+def test_an_archive_that_appears_later_is_found(store):
+    projects, archive = store
+    path = archive / KEY / f"{SID}.jsonl.zst"
+    stub = _stub(projects, Path("/moved/away") / path.name)
+    assert cl.resolve_transcript_archive(stub) is None
+    _archive(archive)
+    assert cl.resolve_transcript_archive(stub) == path
 
 
 def test_head_readers_stay_on_the_stub(store, capsys):

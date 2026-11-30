@@ -1097,293 +1097,64 @@ def get_project_last_activity(project_dir: Path) -> float:
 
 # ---- Transcript stubs and compressed transcripts ----
 #
-# A local tool may replace a large or old transcript with a few-KB stub at the
-# same path (original mtime kept) and move the full content to a zstd archive.
-# The stub holds the original head, the latest metadata records, a
-# `system/informational` record carrying a top-level `transcriptArchive` object,
-# and an isMeta user note; a session resumed after archiving appends below that.
+# An archiver may replace a large or old transcript with a few-KB stub at the
+# same path and move the full content to a zstd archive; the format is in
+# transcript-archive/FORMAT.md. The rule readers follow: anything that read a
+# whole transcript before reads it through to the archive now, so counts and
+# search match what they were before archiving. Bounded head/tail reads stay on
+# the stub, whose head is the original head.
 #
-# The rule readers follow: anything that read a whole transcript before reads it
-# through to the archive now (archive content, then the stub's records after the
-# marker), so counts and search match what they were before archiving. Bounded
-# head/tail reads stay on the stub, whose head is the original head. A stub whose
-# archive can't be found reads as the stub alone, with one warning.
-#
-# Codex already compresses old rollouts to `.jsonl.zst`; `open_transcript` reads
-# those too.
-
-# The marker sits within the first few records of a stub; a resumed stub grows
-# past this window, but only at the end, so a fixed head read finds it.
-_STUB_SCAN_BYTES = 64 * 1024
-_STUB_SCAN_LINES = 400
-_STUB_KEY = "transcriptArchive"
+# The reading code is shared with claude-reel and usage-viz in
+# transcript-archive/transcript_stubs.py, so a format change is one edit. Codex
+# already compresses old rollouts to `.jsonl.zst`; `open_transcript` reads those
+# too.
 
 
-def claude_projects_dir() -> Path:
-    """The Claude Code transcript store: $CLAUDE_PROJECTS_DIR, else
-    $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects. The archiver resolves
-    the same names in the same order."""
-    override = os.environ.get("CLAUDE_PROJECTS_DIR")
-    if override:
-        return Path(override).expanduser()
-    config = os.environ.get("CLAUDE_CONFIG_DIR")
-    return (Path(config).expanduser() if config else Path.home() / ".claude") / "projects"
+def _load_transcript_stubs():
+    """Load transcript-archive/transcript_stubs.py from this checkout by path: it
+    is another tool's file, and nothing here is installed as a package. One copy
+    per process, so claude-graph and workstream share its caches with claude-ls."""
+    import importlib.util
 
-
-def transcript_archive_dir() -> Path:
-    """Where archived transcripts live: $CLAUDE_TRANSCRIPT_ARCHIVE_DIR, else
-    $CLAUDE_CONFIG_DIR/transcript-archive, else ~/.claude/transcript-archive."""
-    override = os.environ.get("CLAUDE_TRANSCRIPT_ARCHIVE_DIR")
-    if override:
-        return Path(override).expanduser()
-    config = os.environ.get("CLAUDE_CONFIG_DIR")
-    base = Path(config).expanduser() if config else Path.home() / ".claude"
-    return base / "transcript-archive"
-
-
-def _stub_marker_from_head(head: bytes) -> Optional[Dict]:
-    # The substring test is only a prefilter: a transcript can mention the key in
-    # prose (this very codebase does), so a hit must parse as a record carrying
-    # it at top level.
-    if _STUB_KEY.encode() not in head:
-        return None
-    for i, raw in enumerate(head.split(b"\n")):
-        if i >= _STUB_SCAN_LINES:
-            break
-        if _STUB_KEY.encode() not in raw:
-            continue
-        try:
-            obj = json.loads(raw)
-        except ValueError:
-            continue  # includes the line cut off at the end of the window
-        if isinstance(obj, dict) and isinstance(obj.get(_STUB_KEY), dict):
-            return obj[_STUB_KEY]
-    return None
-
-
-@functools.lru_cache(maxsize=4096)
-def _cached_stub_info(path_str: str, _mtime: float, _size: int) -> Optional[Dict]:
-    try:
-        with open(path_str, "rb") as fh:
-            return _stub_marker_from_head(fh.read(_STUB_SCAN_BYTES))
-    except OSError:
-        return None
-
-
-def transcript_archive_info(path) -> Optional[Dict]:
-    """The stub's `transcriptArchive` object, or None for an ordinary transcript.
-
-    Tests the key, not the file size: a resumed stub keeps growing."""
-    p = str(path)
-    if p.endswith(".zst"):
-        return None
-    try:
-        st = os.stat(p)
-    except OSError:
-        return None
-    return _cached_stub_info(p, st.st_mtime, st.st_size)
-
-
-def is_transcript_stub(path) -> bool:
-    return transcript_archive_info(path) is not None
-
-
-def _sha256_of_zst(path: Path) -> Optional[str]:
-    h = hashlib.sha256()
-    try:
-        with _zstd_open_binary(path) as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                h.update(chunk)
-    except (OSError, RuntimeError, ValueError):
-        return None
-    return h.hexdigest()
-
-
-def resolve_transcript_archive(path) -> Optional[Path]:
-    """The archive file holding a stub's full content, or None if it can't be found.
-
-    `transcriptArchive.path` (absolute) comes first. If it's gone — the archive
-    dir moved, or only an off-machine copy remains — look where the archive
-    mirrors the transcript: `<archive dir>/<path relative to the projects dir>.zst`.
-    An archive, restore and re-archive leaves `<stem>.<epoch>.jsonl.zst` beside the
-    first, so with several candidates the one whose content matches the recorded
-    sha256 wins; restore also leaves `<stem>.stub-<ts>.jsonl` copies, which aren't
-    archives.
-    """
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return _cached_archive_for(str(path), st.st_mtime, st.st_size)
-
-
-# Cached because choosing among re-archives hashes whole archives, and one run can
-# read the same stub many times.
-@functools.lru_cache(maxsize=1024)
-def _cached_archive_for(path_str: str, _mtime: float, _size: int) -> Optional[Path]:
-    path = Path(path_str)
-    info = transcript_archive_info(path)
-    if not info:
-        return None
-    recorded = info.get("path")
-    if isinstance(recorded, str) and recorded and Path(recorded).expanduser().is_file():
-        return Path(recorded).expanduser()
-    try:
-        rel = path.resolve().relative_to(claude_projects_dir().resolve())
-    except (ValueError, OSError):
-        rel = Path(path.parent.name) / path.name  # <project key>/<sid>.jsonl
-    folder = transcript_archive_dir() / rel.parent
-    stem = rel.name[: -len(".jsonl")] if rel.name.endswith(".jsonl") else rel.stem
-    exact = folder / f"{rel.name}.zst"
-    candidates = [exact] if exact.is_file() else []
-    try:
-        candidates += sorted(
-            (p for p in folder.glob(f"{stem}.*.jsonl.zst") if p != exact),
-            key=lambda p: -_safe_mtime(p),
-        )
-    except OSError:
-        pass
-    if len(candidates) <= 1:
-        return candidates[0] if candidates else None
-    want = info.get("sha256")
-    if want:
-        for cand in candidates:
-            if _sha256_of_zst(cand) == want:
-                return cand
-    return candidates[0]
-
-
-def _zstd_open_binary(path):
-    """A binary read stream over a zstd file: the 3.14+ stdlib module, else the
-    `zstandard` package. RuntimeError when neither is importable."""
-    try:
-        from compression import zstd  # type: ignore[import-not-found]
-
-        return zstd.open(path, "rb")
-    except ImportError:
-        pass
-    try:
-        import zstandard  # type: ignore[import-not-found]
-    except ImportError as e:
-        raise RuntimeError(
-            "reading .zst transcripts needs Python 3.14+ or the `zstandard` package"
-        ) from e
-    fh = open(path, "rb")
-    return zstandard.ZstdDecompressor().stream_reader(fh, closefd=True)
-
-
-def _zstd_open_text(path, errors: str = "strict"):
-    import io
-
-    return io.TextIOWrapper(_zstd_open_binary(path), encoding="utf-8", errors=errors)
-
-
-def _line_is_marker(line: str) -> bool:
-    try:
-        obj = json.loads(line)
-    except ValueError:
-        return False
-    return isinstance(obj, dict) and isinstance(obj.get(_STUB_KEY), dict)
-
-
-def _line_is_archive_note(line: str) -> bool:
-    try:
-        obj = json.loads(line)
-    except ValueError:
-        return False
-    return isinstance(obj, dict) and obj.get("type") == "user" and obj.get("isMeta") is True
-
-
-_warned_missing_archives: Set[str] = set()
-
-
-def _warn_missing_archive(path: str, reason: str) -> None:
-    if path in _warned_missing_archives:
-        return
-    _warned_missing_archives.add(path)
-    print(
-        f"claude-ls: {Path(path).name} is an archived-transcript stub and {reason}; "
-        "reading the stub only",
-        file=sys.stderr,
+    if "transcript_stubs" in sys.modules:
+        return sys.modules["transcript_stubs"]
+    env = os.environ.get("TRANSCRIPT_STUBS_PATH")
+    path = (
+        Path(env)
+        if env
+        else (Path(__file__).resolve().parent.parent / "transcript-archive" / "transcript_stubs.py")
     )
+    if not path.is_file():
+        raise SystemExit(
+            f"claude-ls needs {path} from the same agent-tools checkout "
+            "(or set TRANSCRIPT_STUBS_PATH)"
+        )
+    spec = importlib.util.spec_from_file_location("transcript_stubs", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["transcript_stubs"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-class _TranscriptLines:
-    """Context manager + line iterator returned by `open_transcript`."""
+_ts = _load_transcript_stubs()
 
-    def __init__(self, path: str, errors: str, through_archive: bool):
-        self._path = path
-        self._errors = errors
-        self._through = through_archive
-        self._handles: List[Any] = []
-        # Opened here, not on first iteration, so a missing or unreadable file
-        # raises OSError at the call site the way `open()` does.
-        if path.endswith(".zst"):
-            self._primary = self._open(_zstd_open_text, path, errors=errors)
-        else:
-            self._primary = self._open(open, path, "r", encoding="utf-8", errors=errors)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-        return False
-
-    def close(self) -> None:
-        for h in self._handles:
-            try:
-                h.close()
-            except Exception:
-                pass
-        self._handles.clear()
-
-    def _open(self, opener, *a, **kw):
-        fh = opener(*a, **kw)
-        self._handles.append(fh)
-        return fh
-
-    def __iter__(self) -> Iterator[str]:
-        path = self._path
-        stub = self._primary
-        if path.endswith(".zst"):
-            yield from stub
-            return
-        info = transcript_archive_info(path) if self._through else None
-        archive = resolve_transcript_archive(path) if info else None
-        if info and archive is None:
-            _warn_missing_archive(path, "its archive was not found")
-        if archive is not None:
-            try:
-                arch = self._open(_zstd_open_text, archive, errors=self._errors)
-            except (OSError, RuntimeError) as e:
-                _warn_missing_archive(path, f"its archive could not be read ({e})")
-                arch = None
-            if arch is not None:
-                yield from arch
-                # The archive already holds everything up to the marker. The
-                # marker and the isMeta note after it exist only in the stub, so
-                # they're dropped: what comes out is the original plus whatever
-                # was appended since, and counts match the pre-archive file.
-                for line in stub:
-                    if _STUB_KEY in line and _line_is_marker(line):
-                        break
-                for line in stub:
-                    if not _line_is_archive_note(line):
-                        yield line
-                    break
-                yield from stub
-                return
-        yield from stub
+claude_projects_dir = _ts.projects_dir
+transcript_archive_dir = _ts.archive_dir
+transcript_archive_info = _ts.stub_info
+is_transcript_stub = _ts.is_stub
+resolve_transcript_archive = _ts.resolve_archive
+_zstd_open_binary = _ts.zstd_open_binary
+_zstd_open_text = _ts.zstd_open_text
+_warned_missing_archives = _ts.warned
 
 
-def open_transcript(path, errors: str = "strict", through_archive: bool = True) -> _TranscriptLines:
+def open_transcript(path, errors: str = "strict", through_archive: bool = True):
     """Open a transcript for a whole-file line walk: `.jsonl`, `.jsonl.zst`, or a
-    stub read through to its archive (see the section comment above).
+    stub read through to its archive.
 
     Use it as `with open_transcript(p) as f: for line in f`. Bounded head/tail
     reads that seek should keep using `open` on the stub."""
-    return _TranscriptLines(str(path), errors, through_archive)
+    return _ts.open_transcript(path, errors, through_archive, prog="claude-ls")
 
 
 def list_projects(base_dir: str) -> List[Path]:
@@ -3483,7 +3254,6 @@ def search_session_content(
     return [(proj, sess, mtime) for mtime, proj, sess in matches]
 
 
-_ARCHIVE_EPOCH_RE = re.compile(r"\.\d+$")
 # One ripgrep error: `rg: <path>: <message>`, the message possibly a dashed block
 # of the decompressor's own stderr. The path prefers a `.zst` ending, since a
 # path may itself contain ": ", and never crosses a line.
@@ -3512,22 +3282,9 @@ def _settle_archive_errors(stderr: str, returncode: int, have_matches: bool) -> 
 
 
 def _stub_path_for_archive(archive: Path, archive_root: Path, base_root: Path) -> Optional[str]:
-    """The transcript an archive file stands for, if it is still in the store.
-
-    `<key>/<sid>.jsonl.zst` and a re-archive's `<key>/<sid>.<epoch>.jsonl.zst`
-    both map to `<key>/<sid>.jsonl`; restore's `.stub-<ts>.jsonl` copies are not
-    archives. A transcript that was restored is back in full, so a hit maps to it
-    just the same."""
-    name = archive.name
-    if not name.endswith(".jsonl.zst") or ".stub-" in name:
-        return None
-    stem = _ARCHIVE_EPOCH_RE.sub("", name[: -len(".jsonl.zst")])
-    try:
-        rel = archive.parent.relative_to(archive_root)
-    except ValueError:
-        return None
-    target = base_root / rel / f"{stem}.jsonl"
-    return str(target) if target.is_file() else None
+    """The transcript an archive file stands for, if it is still in the store."""
+    target = _ts.transcript_for_archive(archive, archive_root, base_root)
+    return str(target) if target else None
 
 
 # Prose extraction: only walk into known human-readable fields. Skips
