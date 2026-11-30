@@ -76,8 +76,11 @@ def test_rearchive_picks_the_archive_matching_the_stub(stub, tmp_path):
     )
     second = tmp_path / "archive" / KEY / f"{SID}.1767225600.jsonl.zst"
     second.write_bytes(zstd.compress(newer.encode()))
-    info = {"path": "/moved/x.zst", "sha256": hashlib.sha256(newer.encode()).hexdigest()}
-    assert archive._archive_for(stub, info) == second
+    sha = hashlib.sha256(newer.encode()).hexdigest()
+    stub.write_text(
+        stub.read_text().replace('"/moved/x.zst"}', f'"/moved/x.zst", "sha256": "{sha}"}}')
+    )
+    assert archive._ts.resolve_archive(stub) == second
 
 
 def test_missing_archive_reads_stub_with_warning(stub, capsys, tmp_path):

@@ -36,8 +36,11 @@ listing would filter, search wouldn't, and nothing would fail.
 
 ## Archived transcripts (stubs)
 
-The format is specified in `transcript-archive/FORMAT.md`; this section is how
-claude-ls applies it. A local tool may replace an old or large transcript with a small **stub** at the
+The format is specified in `transcript-archive/FORMAT.md`, and the reading code
+is `transcript-archive/transcript_stubs.py`, shared with claude-reel and
+usage-viz and loaded by path from the same checkout; claude-ls's
+`open_transcript`, `is_transcript_stub` and friends are aliases into it. This
+section is how claude-ls applies it. A local tool may replace an old or large transcript with a small **stub** at the
 same path. The stub keeps the original's head and latest metadata records, then a
 record with a top-level `transcriptArchive` object pointing at a zstd copy of the
 original, then an isMeta note. A resumed session appends below that. The archiver

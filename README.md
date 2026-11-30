@@ -45,6 +45,12 @@ without one, it is:
 uv run --directory claude-graph claude-graph
 ```
 
+`claude-ls`, `claude-reel` and `usage-viz` also load one shared file,
+`transcript-archive/transcript_stubs.py`, which reads archived transcripts
+(see [`transcript-archive/FORMAT.md`](transcript-archive/FORMAT.md)). They find
+it beside them in the checkout, so run them from a clone rather than copying the
+script out on its own.
+
 A companion hook, [`claude-hook-logger`](https://github.com/mparrett/claude-hook-logger), lives in its own repo rather than here because it is a compiled Go binary. It logs every Claude Code hook event to a rotating JSONL file and installs with `go install`.
 
 ## Usage

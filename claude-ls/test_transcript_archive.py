@@ -166,10 +166,32 @@ def test_stub_detected_by_key_not_by_mention(store, tmp_path):
 
 def test_resumed_stub_still_detected(store):
     projects, archive = store
-    tail = "".join(_assistant("x" * 2000, "2026-04-01T00:00:00Z") for _ in range(200))
+    tail = "".join(_assistant("x" * 2000, "2026-04-01T00:00:00Z") for _ in range(2200))
     stub = _stub(projects, _archive(archive), tail=tail)
-    assert stub.stat().st_size > cl._STUB_SCAN_BYTES
+    assert stub.stat().st_size > cl._ts.SCAN_BYTES
     assert cl.is_transcript_stub(stub)
+
+
+def test_marker_after_a_long_first_prompt_is_found(store):
+    # The stub keeps the first prompt whole, so the marker can sit well past a
+    # fixed byte window; detection goes by record position instead.
+    projects, archive = store
+    stub = _stub(projects, _archive(archive))
+    lines = stub.read_text().splitlines(keepends=True)
+    lines[0] = _user("p" * 200_000, "2026-01-01T10:00:00Z", uuid="u1")
+    stub.write_text("".join(lines))
+    assert cl.is_transcript_stub(stub)
+
+
+def test_scan_stops_after_the_second_uuid_record(store):
+    projects, _ = store
+    late = projects / KEY / "late.jsonl"
+    late.write_text(
+        _user("one", "2026-01-01T00:00:00Z", uuid="a")
+        + _assistant("two", "2026-01-01T00:00:01Z").replace('{"type"', '{"uuid": "b", "type"', 1)
+        + _rec(type="system", uuid="c", transcriptArchive={"path": "/nowhere.zst"})
+    )
+    assert not cl.is_transcript_stub(late)
 
 
 def test_full_read_goes_through_to_archive(store):
