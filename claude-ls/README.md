@@ -146,6 +146,26 @@ claude-ls resume <id>                        then pick one back up
   `--json` prints every agent. Filter, sort and output flags combine, and go before
   or after `search`.
 
+### `agents check`: what needs tidying
+
+`claude-ls agents check` looks at live sessions only and reports three kinds:
+
+- **Twins:** two live sessions whose transcripts share message uuids. A fork or a
+  second resume copies its history, uuids included, so both sessions can act on the
+  same work. Each later session is named once, with the oldest in its group.
+- **Stale names:** a session whose name carries an earlier date (`2026-11-25` or
+  `11-25`) and that you messaged today. It carried yesterday's work into today
+  under yesterday's name.
+- **Idle ticket holders:** a session not working, with a ticket key (`ABC-123`) in
+  its name, branch, worktree or topic, that you haven't messaged for
+  `--idle-hours` (default 2). Idle is measured from your last message: a finished
+  agent's transcript is still written long after its last turn. Branches and
+  worktrees match in any case; a name or topic needs the key in uppercase, so
+  `utf-8` or `gpt-4` in a prompt isn't taken for a ticket.
+
+`-p` narrows to one project and `--json` prints the findings. Run it at the start
+of the day and at check-ins.
+
 ## Lineage across `/clear`
 
 `/clear` keeps the process, the tmux pane, and the registry entry; it mints a new
