@@ -8540,6 +8540,9 @@ _ANSI = {"red": "38;5;196", "yellow": "38;5;214", "white": "1;38;5;231"}
 # ABC-123, in any case (branches are often lowercase). Not when another -digit
 # follows: that is a date, as in "retro-2026-11-25".
 _TICKET_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2,10}-\d{1,6}(?![\d]|-\d)")
+# In prose (a name or a topic) only an uppercase key counts: lowercase there is
+# words like utf-8, gpt-4 or step-1.
+_TICKET_UPPER_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,10}-\d{1,6}(?![\d]|-\d)")
 # YYYY-MM-DD, or MM-DD with the year implied, not inside a longer number.
 _NAME_DATE_RE = re.compile(r"(?<!\d)(?:(\d{4})-)?(\d{2})-(\d{2})(?!\d)")
 
@@ -8576,10 +8579,10 @@ def _name_date(name: str, today) -> Optional[Any]:
         year = int(m.group(1)) if m.group(1) else today.year
         try:
             d = today.replace(year=year, month=int(m.group(2)), day=int(m.group(3)))
+            if not m.group(1) and d > today:
+                d = d.replace(year=year - 1)  # 02-29 has no last year to fall back to
         except ValueError:
             continue
-        if not m.group(1) and d > today:
-            d = d.replace(year=year - 1)
         return d
     return None
 
@@ -8591,22 +8594,38 @@ def _agent_findings(
     findings: List[Dict[str, str]] = []
     by_id = {r.session_id: r for r in rows}
 
-    ids = [r.session_id for r in rows if uuids.get(r.session_id)]
+    # Sessions sharing history form a group (A forked to B, B to C); each later
+    # one is reported once, against the oldest, so the advice can't conflict.
+    ids = sorted(
+        (r.session_id for r in rows if uuids.get(r.session_id)),
+        key=lambda i: by_id[i].started_at,
+    )
+    grouped: Set[str] = set()
     for i, a in enumerate(ids):
+        if a in grouped:
+            continue
+        group, seen = [a], set(uuids[a])
         for b in ids[i + 1 :]:
+            if b not in grouped and seen & uuids[b]:
+                group.append(b)
+                seen |= uuids[b]
+        grouped.update(group)
+        oldest = by_id[a]
+        for b in group[1:]:
+            newer = by_id[b]
             shared = len(uuids[a] & uuids[b])
-            if shared:
-                older, newer = sorted((by_id[a], by_id[b]), key=lambda r: r.started_at)
-                findings.append(
-                    {
-                        "check": "twin",
-                        "session_id": newer.session_id,
-                        "name": newer.name,
-                        "also": older.session_id,
-                        "detail": f"shares {shared} message{'s' if shared != 1 else ''} "
-                        f"with {older.session_id[:8]}" + (f" ({older.name})" if older.name else ""),
-                    }
-                )
+            # A grandchild may share nothing with the oldest directly.
+            what = f"{shared} message{'s' if shared != 1 else ''}" if shared else "history"
+            findings.append(
+                {
+                    "check": "twin",
+                    "session_id": newer.session_id,
+                    "name": newer.name,
+                    "also": oldest.session_id,
+                    "detail": f"shares {what} with {oldest.session_id[:8]}"
+                    + (f" ({oldest.name})" if oldest.name else ""),
+                }
+            )
 
     today = now.date()
     for r in rows:
@@ -8631,13 +8650,13 @@ def _agent_findings(
             continue
         if _agent_state(r) in ("working", "busy"):
             continue
-        for label, text in (
-            ("name", r.name),
-            ("branch", r.branch),
-            ("worktree", r.worktree),
-            ("topic", r.topic),
+        for label, text, pattern in (
+            ("name", r.name, _TICKET_UPPER_RE),
+            ("branch", r.branch, _TICKET_RE),
+            ("worktree", r.worktree, _TICKET_RE),
+            ("topic", r.topic, _TICKET_UPPER_RE),
         ):
-            m = _TICKET_RE.search(text or "")
+            m = pattern.search(text or "")
             if m:
                 findings.append(
                     {

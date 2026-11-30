@@ -4794,6 +4794,7 @@ def test_agent_row_names_the_repo_of_a_removed_worktree(tmp_path):
         ("ABC-123 cache fix", None),
         ("api-session-router", None),
         ("13-45 not a date", None),
+        ("review 12-30", "2025-12-30"),
     ],
 )
 def test_name_date(name, expected):
@@ -4903,3 +4904,35 @@ def test_agents_check_mode_groups_findings(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(sys, "argv", ["claude-ls", "agents", "check", "--json"])
     cl.main()
     assert json.loads(capsys.readouterr().out)[0]["check"] == "twin"
+
+
+def test_name_date_leap_day_from_a_non_leap_last_year():
+    from datetime import date
+
+    assert cl._name_date("review 02-29", date(2028, 1, 15)) is None
+
+
+def test_findings_idle_ticket_ignores_lowercase_words_in_prose():
+    rows = [
+        _agent(session_id="aaaa1111", name="notes", topic="convert files to utf-8", sent_min=300),
+        _agent(session_id="bbbb2222", name="gpt-4 eval", sent_min=300),
+        _agent(session_id="cccc3333", name="notes", topic="fix ABC-9 now", sent_min=300),
+    ]
+    found = cl._agent_findings(rows, {}, _NOW, 120)
+    assert [(f["session_id"], f["also"]) for f in found] == [("cccc3333", "ABC-9")]
+
+
+def test_findings_twin_group_reports_each_fork_once():
+    rows = [
+        _agent(session_id="aaaa1111", name="a", started_at="2026-11-24T09:00:00-08:00"),
+        _agent(session_id="bbbb2222", name="b", started_at="2026-11-25T09:00:00-08:00"),
+        _agent(session_id="cccc3333", name="c", started_at="2026-11-26T09:00:00-08:00"),
+    ]
+    # b forked from a, c from b after b's own turns.
+    uuids = {"aaaa1111": {"u1"}, "bbbb2222": {"u1", "u2"}, "cccc3333": {"u2", "u3"}}
+    found = cl._agent_findings(rows, uuids, _NOW, 10**6)
+    assert [(f["session_id"], f["also"]) for f in found] == [
+        ("bbbb2222", "aaaa1111"),
+        ("cccc3333", "aaaa1111"),
+    ]
+    assert "shares history with aaaa1111" in found[1]["detail"]
