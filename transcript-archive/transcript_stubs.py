@@ -142,7 +142,9 @@ def zstd_open_binary(path):
             "reading .zst transcripts needs Python 3.14+ or the `zstandard` package"
         ) from e
     fh = open(path, "rb")
-    return zstandard.ZstdDecompressor().stream_reader(fh, closefd=True)
+    # Buffered, because zstandard's reader can't be iterated by line, and every
+    # caller here reads lines.
+    return io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(fh, closefd=True))
 
 
 def zstd_open_text(path, errors: str = "strict"):
@@ -192,7 +194,22 @@ def resolve_archive(path) -> Optional[Path]:
         st = os.stat(path)
     except OSError:
         return None
-    return _cached_archive_for(str(path), st.st_mtime, st.st_size)
+    key = (str(path), st.st_mtime, st.st_size, str(archive_dir()))
+    hit = _archive_cache.get(key)
+    if hit is None:
+        hit = _find_archive(Path(path))
+        # Only hits are kept: an archive that is missing now (an unmounted
+        # disk, a restore still copying) should be found once it appears.
+        if hit is not None:
+            if len(_archive_cache) >= 1024:
+                _archive_cache.clear()
+            _archive_cache[key] = hit
+    return hit
+
+
+# Cached because choosing among re-archives hashes whole archives, and one run
+# can read the same stub many times.
+_archive_cache: dict = {}
 
 
 def _mtime(p: Path) -> float:
@@ -202,11 +219,7 @@ def _mtime(p: Path) -> float:
         return 0.0
 
 
-# Cached because choosing among re-archives hashes whole archives, and one run
-# can read the same stub many times.
-@functools.lru_cache(maxsize=1024)
-def _cached_archive_for(path_str: str, _mtime_key: float, _size: int) -> Optional[Path]:
-    path = Path(path_str)
+def _find_archive(path: Path) -> Optional[Path]:
     info = stub_info(path)
     if not info:
         return None
@@ -271,13 +284,12 @@ def _is_note(line: str) -> bool:
     return obj is not None and obj.get("type") == "user" and obj.get("isMeta") is True
 
 
-def _warn(prog: str, path: str, reason: str) -> None:
+def _warn(prog: str, path: str, reason: str, only: str = "; reading the stub only") -> None:
     if path in warned:
         return
     warned.add(path)
     print(
-        f"{prog}: {Path(path).name} is an archived-transcript stub and {reason}; "
-        "reading the stub only",
+        f"{prog}: {Path(path).name} is an archived-transcript stub and {reason}{only}",
         file=sys.stderr,
     )
 
@@ -336,7 +348,13 @@ class TranscriptLines:
         if arch is None:
             yield from stub
             return
-        yield from arch
+        try:
+            yield from arch
+        # zstd decodes lazily, so a damaged archive fails here, mid-stream, with
+        # the zstd library's own error class. What was read stays read; the
+        # stub's own later records still follow.
+        except Exception as e:
+            _warn(self._prog, path, f"its archive is damaged ({e})", only="")
         # The archive already holds everything up to the marker. The marker and
         # the isMeta note after it exist only in the stub, so they're dropped:
         # what comes out is the original plus whatever was appended since.

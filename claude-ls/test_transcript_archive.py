@@ -222,6 +222,34 @@ def test_missing_archive_reads_stub_and_warns_once(store, capsys):
     assert capsys.readouterr().err.count("archive was not found") == 1
 
 
+def test_binary_archive_stream_reads_by_line(store):
+    # usage-viz iterates the binary stream; zstandard's own reader can't.
+    _, archive = store
+    with cl._zstd_open_binary(_archive(archive)) as fh:
+        assert len(list(fh)) == ORIGINAL.count("\n")
+
+
+def test_damaged_archive_keeps_what_it_read_and_warns(store, capsys):
+    projects, archive = store
+    path = _archive(archive)
+    data = bytearray(path.read_bytes())
+    data[12:40] = b"\xff" * 28  # garbage inside the frame
+    path.write_bytes(bytes(data))
+    stub = _stub(projects, path, tail=_user("after resume", "2026-04-01T00:00:00Z"))
+    texts = _texts(cl.load_raw_entries(str(stub)))
+    assert texts[-1] == "after resume"
+    assert "archive is damaged" in capsys.readouterr().err
+
+
+def test_an_archive_that_appears_later_is_found(store):
+    projects, archive = store
+    path = archive / KEY / f"{SID}.jsonl.zst"
+    stub = _stub(projects, Path("/moved/away") / path.name)
+    assert cl.resolve_transcript_archive(stub) is None
+    _archive(archive)
+    assert cl.resolve_transcript_archive(stub) == path
+
+
 def test_head_readers_stay_on_the_stub(store, capsys):
     # The stub's head is the original head, so listing-time sniffs never need
     # the archive; with it missing, they must not go looking (or warn).
