@@ -174,11 +174,7 @@ def test_restore_carries_records_added_after_archiving(tmp_path):
     projects, archive_dir, t = setup(tmp_path)
     orig = t.read_bytes()
     archive(projects, archive_dir)
-    meta = next(
-        json.loads(line)
-        for line in t.read_text().splitlines()
-        if '"isMeta":true' in line
-    )
+    meta = next(json.loads(line) for line in t.read_text().splitlines() if '"isMeta":true' in line)
     with open(t, "a") as f:
         f.write(
             rec(
@@ -278,16 +274,12 @@ def test_grown_stub_still_restores_and_mention_is_not_a_stub(tmp_path):
     assert t.read_bytes().startswith(orig)
 
     talk = tmp_path / "talk.jsonl"
-    talk.write_text(
-        rec(type="user", uuid="x", message={"content": 'see "transcriptArchive"'})
-    )
+    talk.write_text(rec(type="user", uuid="x", message={"content": 'see "transcriptArchive"'}))
     assert not ta.is_stub(str(talk))
 
 
 def run(projects, archive_dir, *args):
-    return ta.main(
-        [*args, "--projects-dir", str(projects), "--archive-dir", str(archive_dir)]
-    )
+    return ta.main([*args, "--projects-dir", str(projects), "--archive-dir", str(archive_dir)])
 
 
 def test_age_mode_takes_old_files_of_any_size_and_leaves_recent_ones(tmp_path):
@@ -327,9 +319,7 @@ def test_subagent_transcript_archives_under_its_session_and_restores(tmp_path):
         "0",
         "--apply",
     )
-    assert (
-        archive_dir / "-proj" / SID / "subagents" / "agent-abc123.jsonl.zst"
-    ).exists()
+    assert (archive_dir / "-proj" / SID / "subagents" / "agent-abc123.jsonl.zst").exists()
     assert ta.is_stub(str(sub))
     assert not ta.is_stub(str(projects / "-proj" / f"{SID}.jsonl"))
     ta.restore(str(projects), str(archive_dir), "agent-abc")
@@ -350,9 +340,7 @@ def test_subagent_stub_records_stay_sidechain(tmp_path):
             sessionId=SID,
             message={"role": "user", "content": "task"},
         )
-        + rec(
-            parentUuid="s1", type="assistant", uuid="s2", isSidechain=True, x="y" * 5000
-        )
+        + rec(parentUuid="s1", type="assistant", uuid="s2", isSidechain=True, x="y" * 5000)
     )
     os.utime(sub, (1_700_000_000, 1_700_000_000))
     run(projects, archive_dir, "agent-abc", "--older-than", "75d", "--apply")
@@ -469,11 +457,7 @@ def test_restamp_fixes_an_old_stub_and_keeps_everything_else(tmp_path):
     # Make it look like a stub written before the fix.
     lines = t.read_text().splitlines(keepends=True)
     recs, i = ta.read_stub(str(t))
-    info = {
-        k: v
-        for k, v in recs[i]["transcriptArchive"].items()
-        if not k.endswith("MessageAt")
-    }
+    info = {k: v for k, v in recs[i]["transcriptArchive"].items() if not k.endswith("MessageAt")}
     old = "2026-02-01T00:00:00.000Z"
     lines[i] = rec(**dict(recs[i], timestamp=old, transcriptArchive=info))
     lines[i + 1] = rec(**dict(recs[i + 1], timestamp=old))

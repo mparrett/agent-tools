@@ -259,9 +259,7 @@ def candidates(projects, min_size, idle_days, sids, older_than=None):
     found = []
     for path in transcript_paths(projects):
         sid = os.path.basename(path)[:-6]
-        if sids and not any(
-            x.startswith(s) for s in sids for x in (sid, session_of(path))
-        ):
+        if sids and not any(x.startswith(s) for s in sids for x in (sid, session_of(path))):
             continue
         st = os.stat(path)
         if st.st_size < min_size:
@@ -316,9 +314,9 @@ def stub_time(info):
         return info["lastMessageAt"]
     if "origMtime" in info:
         return (
-            dt.datetime.fromtimestamp(info["origMtime"], dt.UTC).strftime(
-                "%Y-%m-%dT%H:%M:%S.%f"
-            )[:-3]
+            dt.datetime.fromtimestamp(info["origMtime"], dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[
+                :-3
+            ]
             + "Z"
         )
     return info["archivedAt"]
@@ -445,9 +443,7 @@ def build_stub(sid, info, head, prompt, last, prlinks):
             rec = dict(rec, leafUuid=meta_uuid)
         out.append(rec)
     out.extend(prlinks)
-    return "".join(
-        json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in out
-    )
+    return "".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in out)
 
 
 def sha_of_zst(path):
@@ -480,14 +476,10 @@ def archive_one(path, sid, st, archive, level, projects):
     sha, lines, head, prompt, last, prlinks, times = scan(path)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = dest + ".part"
-    subprocess.run(
-        ["zstd", "-q", f"-{level}", "-T2", "-f", path, "-o", tmp], check=True
-    )
+    subprocess.run(["zstd", "-q", f"-{level}", "-T2", "-f", path, "-o", tmp], check=True)
     if sha_of_zst(tmp) != sha:
         os.unlink(tmp)
-        raise RuntimeError(
-            f"{sid}: archive does not match the original; nothing changed"
-        )
+        raise RuntimeError(f"{sid}: archive does not match the original; nothing changed")
     os.replace(tmp, dest)
     info = {
         "path": dest,
@@ -666,13 +658,10 @@ def restore(projects, archive, sid):
         for p, r in manifest_latest(archive).items()
         if r["action"] == "archive" and matches(p, sid) and not os.path.exists(p)
     ]
-    sessions = {session_of(p) for p in stubs} | {
-        session_of(r["transcript"]) for r in gone
-    }
+    sessions = {session_of(p) for p in stubs} | {session_of(r["transcript"]) for r in gone}
     if len(sessions) != 1:
         raise SystemExit(
-            f"expected one session matching {sid}, found {len(sessions)}: "
-            f"{sorted(sessions)}"
+            f"expected one session matching {sid}, found {len(sessions)}: {sorted(sessions)}"
         )
     keep = restore_keep_days()
     for p in stubs:
@@ -720,9 +709,7 @@ def restore_stub(archive, path, keep):
                 json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n"
                 for r in recs[i : i + 2] + later + tail_meta
             )
-        print(
-            f"carried over {len(later)} records added after archiving; stub saved to {backup}"
-        )
+        print(f"carried over {len(later)} records added after archiving; stub saved to {backup}")
     else:
         os.utime(tmp, (st.st_atime, restored_mtime(info["origMtime"], keep)))
     os.replace(tmp, path)
@@ -736,9 +723,7 @@ def restore_stub(archive, path, keep):
             "carriedOver": len(later),
         },
     )
-    print(
-        f"restored {path} ({human(os.path.getsize(path))}); archive kept at {info['path']}"
-    )
+    print(f"restored {path} ({human(os.path.getsize(path))}); archive kept at {info['path']}")
 
 
 def cmd_list(archive):
@@ -780,9 +765,7 @@ def main(argv):
         ap.add_argument("--archive-dir", default=ARCHIVE)
         return cmd_list(ap.parse_args(argv[1:]).archive_dir)
 
-    ap = argparse.ArgumentParser(
-        prog="transcript-archive", description=__doc__.split("\n")[0]
-    )
+    ap = argparse.ArgumentParser(prog="transcript-archive", description=__doc__.split("\n")[0])
     ap.add_argument("sids", nargs="*", help="only these sessions (id prefixes)")
     ap.add_argument("--min-size", help="default 100M, or none with --older-than")
     ap.add_argument("--idle-days", type=float, default=7)
@@ -807,9 +790,7 @@ def main(argv):
         print(f"age mode: {why}\n")
     if a.min_size is None:
         a.min_size = "0" if a.older_than is not None else "100M"
-    cands = candidates(
-        a.projects_dir, parse_size(a.min_size), a.idle_days, a.sids, a.older_than
-    )
+    cands = candidates(a.projects_dir, parse_size(a.min_size), a.idle_days, a.sids, a.older_than)
     # Stubs from earlier runs aren't listed: in age mode there would be
     # hundreds, found again every day.
     stubs = [c for c in cands if c[3] is None and is_stub(c[0])]
@@ -821,9 +802,7 @@ def main(argv):
             if reason
             else ("ok" if (path, sid, st, reason) in eligible else "skip: over --limit")
         )
-        print(
-            f"{human(st.st_size):>7}  {sid[:8]}  {label(a.projects_dir, path):60}  {mark}"
-        )
+        print(f"{human(st.st_size):>7}  {sid[:8]}  {label(a.projects_dir, path):60}  {mark}")
     total = sum(c[2].st_size for c in eligible)
     print(
         f"\n{len(eligible)} to archive, {human(total)} of transcripts"
@@ -840,9 +819,7 @@ def main(argv):
             failed += 1
             print(f"FAILED {sid[:8]}: {e}", file=sys.stderr)
             continue
-        print(
-            f"archived {sid[:8]}: {human(info['origBytes'])} -> {human(info['archivedBytes'])}"
-        )
+        print(f"archived {sid[:8]}: {human(info['origBytes'])} -> {human(info['archivedBytes'])}")
     if failed:
         return f"{failed} of {len(eligible)} failed; the rest were archived"
 
