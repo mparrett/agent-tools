@@ -65,6 +65,21 @@ def test_stub_reads_through_via_mirror(stub):
     assert not any(x.get("isMeta") or "transcriptArchive" in x for x in lines)
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="stdlib zstd needs 3.14+")
+def test_rearchive_picks_the_archive_matching_the_stub(stub, tmp_path):
+    import hashlib
+
+    newer = ORIGINAL + _line(
+        type="user",
+        timestamp="2026-02-01T00:00:00Z",
+        message={"role": "user", "content": "between archives"},
+    )
+    second = tmp_path / "archive" / KEY / f"{SID}.1767225600.jsonl.zst"
+    second.write_bytes(zstd.compress(newer.encode()))
+    info = {"path": "/moved/x.zst", "sha256": hashlib.sha256(newer.encode()).hexdigest()}
+    assert archive._archive_for(stub, info) == second
+
+
 def test_missing_archive_reads_stub_with_warning(stub, capsys, tmp_path):
     (tmp_path / "archive" / KEY / f"{SID}.jsonl.zst").unlink(missing_ok=True)
     lines = list(archive.iter_text_lines(stub))

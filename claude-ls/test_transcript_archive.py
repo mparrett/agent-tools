@@ -200,6 +200,18 @@ def test_missing_archive_reads_stub_and_warns_once(store, capsys):
     assert capsys.readouterr().err.count("archive was not found") == 1
 
 
+def test_head_readers_stay_on_the_stub(store, capsys):
+    # The stub's head is the original head, so listing-time sniffs never need
+    # the archive; with it missing, they must not go looking (or warn).
+    projects, archive = store
+    stub = _stub(projects, archive / KEY / "nowhere.jsonl.zst")
+    assert not cl._file_is_codex(stub)
+    cl.read_session_header(stub)
+    cl._head_facts.cache_clear()
+    assert cl._head_facts(str(stub)).session_id == SID
+    assert capsys.readouterr().err == ""
+
+
 def test_archive_found_by_mirror_when_recorded_path_moved(store):
     projects, archive = store
     real = _archive(archive)
@@ -274,6 +286,11 @@ def test_archive_only_errors_warn_instead_of_failing(capsys):
     err = "rg: /a/k/s.jsonl.zst: zstd: No such file or directory (os error 2)\n"
     assert cl._settle_archive_errors(err, 2, have_matches=False) == 1
     assert "could not be searched" in capsys.readouterr().err
+
+
+def test_archive_path_containing_colon_space_is_still_an_archive(capsys):
+    err = _PIPE.replace("/a/k/s.jsonl.zst", "/a/x: y/k/s.jsonl.zst")
+    assert cl._settle_archive_errors(err, 2, have_matches=True) == 0
 
 
 def test_errors_outside_archives_still_fail():

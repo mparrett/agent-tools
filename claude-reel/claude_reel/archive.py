@@ -12,6 +12,7 @@ from Python 3.14, and below that a stub reads as the stub alone, with a warning.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -76,8 +77,35 @@ def _archive_for(path: Path, info: dict) -> Path | None:
         rel = path.resolve().relative_to(projects_dir().resolve())
     except (ValueError, OSError):
         rel = Path(path.parent.name) / path.name
-    mirror = archive_dir() / f"{rel}.zst"
-    return mirror if mirror.is_file() else None
+    # A re-archive leaves <sid>.<epoch>.jsonl.zst beside the first; the one whose
+    # content matches the recorded sha256 is the stub's, else the newest.
+    folder = archive_dir() / rel.parent
+    stem = rel.name.removesuffix(".jsonl")
+    exact = folder / f"{rel.name}.zst"
+    try:
+        others = sorted(folder.glob(f"{stem}.*.jsonl.zst"), key=lambda p: -p.stat().st_mtime)
+    except OSError:
+        others = []
+    candidates = ([exact] if exact.is_file() else []) + [p for p in others if p != exact]
+    if len(candidates) > 1 and info.get("sha256"):
+        for cand in candidates:
+            if _sha256_of_zst(cand) == info["sha256"]:
+                return cand
+        return others[0] if others else candidates[0]
+    return candidates[0] if candidates else None
+
+
+def _sha256_of_zst(path: Path) -> str | None:
+    try:
+        from compression import zstd  # type: ignore[import-not-found]
+
+        h = hashlib.sha256()
+        with zstd.open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except (ImportError, OSError, ValueError):
+        return None
 
 
 def _warn(path: Path, reason: str) -> None:

@@ -1164,7 +1164,7 @@ def _sha256_of_zst(path: Path) -> Optional[str]:
     return h.hexdigest()
 
 
-def resolve_transcript_archive(path, info: Optional[Dict] = None) -> Optional[Path]:
+def resolve_transcript_archive(path) -> Optional[Path]:
     """The archive file holding a stub's full content, or None if it can't be found.
 
     `transcriptArchive.path` (absolute) comes first. If it's gone — the archive
@@ -1175,8 +1175,19 @@ def resolve_transcript_archive(path, info: Optional[Dict] = None) -> Optional[Pa
     sha256 wins; restore also leaves `<stem>.stub-<ts>.jsonl` copies, which aren't
     archives.
     """
-    path = Path(path)
-    info = info if info is not None else transcript_archive_info(path)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return _cached_archive_for(str(path), st.st_mtime, st.st_size)
+
+
+# Cached because choosing among re-archives hashes whole archives, and one run can
+# read the same stub many times.
+@functools.lru_cache(maxsize=1024)
+def _cached_archive_for(path_str: str, _mtime: float, _size: int) -> Optional[Path]:
+    path = Path(path_str)
+    info = transcript_archive_info(path)
     if not info:
         return None
     recorded = info.get("path")
@@ -1304,7 +1315,7 @@ class _TranscriptLines:
             yield from stub
             return
         info = transcript_archive_info(path) if self._through else None
-        archive = resolve_transcript_archive(path, info) if info else None
+        archive = resolve_transcript_archive(path) if info else None
         if info and archive is None:
             _warn_missing_archive(path, "its archive was not found")
         if archive is not None:
@@ -1400,7 +1411,7 @@ def _codex_session_meta(path: Path) -> Optional[Dict]:
     doesn't list rather than being special-cased.
     """
     try:
-        with open_transcript(path) as f:
+        with open_transcript(path, through_archive=False) as f:
             for i, line in enumerate(f):
                 if i >= _CODEX_HEAD_LINES:
                     break
@@ -2021,7 +2032,7 @@ def _codex_edited_paths_head(session: Path, want: int, max_lines: int) -> List[s
     base_cwd = (_codex_session_meta(session) or {}).get("cwd") or ""
     out: List[str] = []
     try:
-        with open_transcript(session, errors="replace") as f:
+        with open_transcript(session, errors="replace", through_archive=False) as f:
             for i, line in enumerate(f):
                 if i >= max_lines or len(out) >= want:
                     break
@@ -2081,7 +2092,7 @@ def _edited_paths_head(
 
     out: List[str] = []
     try:
-        with open_transcript(session, errors="replace") as f:
+        with open_transcript(session, errors="replace", through_archive=False) as f:
             for i, line in enumerate(f):
                 if i >= max_lines or len(out) >= want:
                     break
@@ -2354,7 +2365,7 @@ def read_session_header(session_file, max_lines: int = 40) -> Dict[str, Optional
 
     cwd = branch = None
     try:
-        with open_transcript(session_file, errors="replace") as fh:
+        with open_transcript(session_file, errors="replace", through_archive=False) as fh:
             for i, line in enumerate(fh):
                 if i >= max_lines:
                     break
@@ -2410,7 +2421,7 @@ def _head_facts(path_str: str) -> _HeadFacts:
     sid = origin = None
     started = None
     try:
-        with open_transcript(path_str, errors="replace") as fh:
+        with open_transcript(path_str, errors="replace", through_archive=False) as fh:
             for i, line in enumerate(fh):
                 if i >= _HEAD_FACTS_LINES:
                     break
@@ -3439,8 +3450,9 @@ def search_session_content(
 
 _ARCHIVE_EPOCH_RE = re.compile(r"\.\d+$")
 # One ripgrep error: `rg: <path>: <message>`, the message possibly a dashed block
-# of the decompressor's own stderr.
-_RG_ERROR_RE = re.compile(r"^rg: (.+?): (.*?)(?=^rg: |\Z)", re.S | re.M)
+# of the decompressor's own stderr. The path prefers a `.zst` ending, since a
+# path may itself contain ": ", and never crosses a line.
+_RG_ERROR_RE = re.compile(r"^rg: ([^\n]+?\.zst|[^\n]+?): (.*?)(?=^rg: |\Z)", re.S | re.M)
 
 
 def _settle_archive_errors(stderr: str, returncode: int, have_matches: bool) -> int:
@@ -5277,7 +5289,7 @@ def _entries_are_codex(entries: List[Dict]) -> bool:
 def _file_is_codex(file_path) -> bool:
     """Sniff a session file's format from its first parseable record."""
     try:
-        with open_transcript(file_path, errors="ignore") as f:
+        with open_transcript(file_path, errors="ignore", through_archive=False) as f:
             for raw in f:
                 raw = raw.strip()
                 if not raw:
@@ -5773,7 +5785,7 @@ def _render_body(entries: List[Dict], options: ExportOptions) -> List[str]:
 def _read_slug(path: Path) -> Optional[str]:
     """Read slug from first few entries of a JSONL session file."""
     try:
-        with open_transcript(path) as f:
+        with open_transcript(path, through_archive=False) as f:
             for i, line in enumerate(f):
                 if i >= 60:
                     break
