@@ -84,7 +84,7 @@ newest first. `--by project` groups the rows by project, with the most recently 
 project first and each group newest first. The unit is the chain, not the lane: lanes
 are a layout, and a freed lane gets reused by an unrelated session. The JSON document
 carries the same list as `frontier`, and the HTML page's frontier column has
-`lanes · recent · project` modes that draw it.
+`lanes · recent · project` modes that draw it. In a sorted mode, `align` gives each chain its own chart lane in the frontier's order, so each row sits level with its bars (off by default: the packed layout shows overlap in less height).
 
 ### HTML
 
