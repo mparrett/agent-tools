@@ -203,3 +203,25 @@ def test_static_decks_keep_every_body_inline(tmp_path):
     f.write_text(_line("user", 1) + json.dumps(think) + "\n")
     html = render(curate(extract(f)))
     assert "zebra" in html and 'class="chip-body lazy"' not in html
+
+
+def test_chips_rendered_open_keep_their_bodies_inline(tmp_path):
+    from claude_reel.render_html import render_parts
+
+    f = tmp_path / "fire0000-0000.jsonl"
+    think = {
+        "type": "assistant",
+        "timestamp": "2026-11-24T12:01:30Z",
+        "message": {
+            "role": "assistant",
+            "model": "m",
+            "content": [{"type": "thinking", "thinking": "zebra " + "<b>" * 500}],
+        },
+    }
+    f.write_text(_line("user", 1) + json.dumps(think) + "\n")
+    kept = []
+    # firehose opens every chip, so a kept-back body would be fetched at page load anyway
+    slides, _ = render_parts(curate(extract(f), density="firehose"), lazy=kept.append)
+    assert not kept and "zebra" in "".join(slides)
+    slides, _ = render_parts(curate(extract(f)), lazy=lambda h: "k" * 16)
+    assert 'data-body="kkkkkkkkkkkkkkkk"></div>' in "".join(slides)  # no text for find to hit

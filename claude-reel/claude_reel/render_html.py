@@ -243,6 +243,7 @@ h1.title {
 .live.on { color: var(--amber); border-color: var(--amber-d); }
 .live.on::before { content: '● '; }
 .chip-body.lazy { color: var(--muted); font-style: italic; }
+.chip-body.lazy:empty::before { content: 'loading…'; }
 .hit > summary, .hit.say, .hit .row { box-shadow: inset 2px 0 0 var(--amber); background: var(--surface2); }
 /* Phone and touch overrides: last, so they win over the base rules above. */
 /* A phone's top bar fits on one row only without the tag and with tighter margins. */
@@ -698,7 +699,11 @@ JS = """
     l.dataset.loading = '1';
     fetch('body/' + l.dataset.body + location.search).then(function (r){
       if (!r.ok) throw new Error(r.status); return r.text();
-    }).then(function (h){ l.outerHTML = h; }, function (){ delete l.dataset.loading; l.textContent = "couldn't load this; close and reopen to retry"; });
+    }).then(function (h){
+      l.outerHTML = h;
+      // The find cache holds the page's text from before the body arrived.
+      texts = null; if (query) search(query);
+    }, function (){ delete l.dataset.loading; l.textContent = "couldn't load this; close and reopen to retry"; });
   }
   document.addEventListener('toggle', function (e){ if (e.target.open) fillBody(e.target); }, true);
   document.querySelectorAll('details[open]').forEach(fillBody);
@@ -935,7 +940,8 @@ def _lazy(body_html: str, lazy) -> str:
     and returns its key; without it (a static deck) every body is inline."""
     if lazy is None or len(body_html) <= LAZY_MIN:
         return body_html
-    return f'<div class="chip-body lazy" data-body="{lazy(body_html)}">loading…</div>'
+    # Empty: "loading…" is drawn by CSS, so find doesn't match it.
+    return f'<div class="chip-body lazy" data-body="{lazy(body_html)}"></div>'
 
 
 def _context_html(el, open_by_default: bool, slide_no: int = 0, lazy=None) -> str:
@@ -958,7 +964,8 @@ def _context_html(el, open_by_default: bool, slide_no: int = 0, lazy=None) -> st
     return (
         f'<details class="chip ctx"{" open" if open_by_default else ""}>'
         f'<summary><span class="tri"></span>{head}</summary>'
-        + _lazy(f'<div class="chip-body">{_esc(body)}</div>', lazy)
+        # A chip rendered open (firehose) would fetch at once: keep its body inline.
+        + _lazy(f'<div class="chip-body">{_esc(body)}</div>', None if open_by_default else lazy)
         + "</details>"
     )
 
@@ -1050,7 +1057,7 @@ def _chip_html(el, open_by_default: bool, slide_no: int = 0, img=None, lazy=None
             else _term_body(command, body, err, el.get("result"))
             if command
             else f'<div class="chip-body">{_esc(body)}</div>',
-            lazy,
+            None if open_by_default else lazy,  # as in _context_html
         )
         + _shots_html(el, img)
         + "</details>"
