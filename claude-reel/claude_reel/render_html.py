@@ -554,14 +554,18 @@ THEME_JS = """
   }
   function openMenu(){ build(); menu.classList.add('on'); btn.setAttribute('aria-expanded', 'true'); }
   function closeMenu(){ menu.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
-  btn.addEventListener('click', function (e){ e.stopPropagation(); if (menu.classList.contains('on')) closeMenu(); else openMenu(); });
-  menu.addEventListener('click', function (e){ e.stopPropagation(); });
-  document.addEventListener('click', closeMenu);
+  btn.addEventListener('click', function (){ if (menu.classList.contains('on')) closeMenu(); else openMenu(); });
+  // pointerdown, not click: iOS Safari fires no click for a tap on plain text. And a
+  // containment check rather than stopPropagation, so other click handlers (the ?
+  // hints' dismiss) still see clicks on the button and the menu.
+  document.addEventListener('pointerdown', function (e){
+    if (menu.classList.contains('on') && !menu.contains(e.target) && !btn.contains(e.target)) closeMenu();
+  });
   // Capture, so Esc closes the menu without also reaching the deck (which ends a find).
   document.addEventListener('keydown', function (e){
     if (e.key === 'Escape' && menu.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); closeMenu(); }
   }, true);
-  if (R.mq && R.mq.addEventListener) R.mq.addEventListener('change', function (){ if (s.slot === 'auto') commit(); });
+  if (R.mq && R.mq.addEventListener) R.mq.addEventListener('change', function (){ if (s.slot === 'auto') { commit(); if (menu.classList.contains('on')) build(); } });
   document.addEventListener('keydown', function (e){
     if ((e.key !== 't' && e.key !== 'T') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input, textarea, #reply')) return;
