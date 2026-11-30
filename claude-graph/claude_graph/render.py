@@ -367,6 +367,10 @@ def _anchor(rec):
     return _local(rec.end) or _local(rec.start)
 
 
+# The timeline's left margin, so the lane gutter doesn't sit against the terminal edge.
+MARGIN = " "
+
+
 def _gutter(rec, others, lanes, styles, width, *, own_glyph="●"):
     """One row's lane cells: `own_glyph` in this session's lane, │ for every other
     session actively working at this row's anchor moment, colored per project."""
@@ -379,7 +383,7 @@ def _gutter(rec, others, lanes, styles, width, *, own_glyph="●"):
             if is_active_at(o, at):
                 cells[lanes.get(o.id, 0)] = ("│", styles.get(_project(o), ""))
     cells[lanes.get(rec.id, 0)] = (own_glyph, styles.get(_project(rec), ""))
-    t = Text()
+    t = Text(MARGIN)
     for ch, style in cells:
         t.append(ch + " ", style=style)
     return t
@@ -489,7 +493,7 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
 
     # Digest line: the window at a glance, incl. the concurrency high-water mark.
     peak, peak_at = peak_concurrency(recs)
-    head = Text()
+    head = Text(MARGIN)
     if dated:
         lo, hi = _anchor(dated[0]), _anchor(dated[-1])
         head.append(f"{lo:%m-%d} → {hi:%m-%d}", style=TIME_STYLE)
@@ -506,7 +510,7 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
         at = _anchor(rec)
         if at and at.date() != day:
             day = at.date()
-            sep = Text()
+            sep = Text(MARGIN)
             sep.append("── ", style=TREE_STYLE)
             sep.append(f"{at:%a %m-%d} ", style="bold cyan")
             sep.append("─" * max(4, 40 - width * 2), style=TREE_STYLE)
@@ -516,14 +520,14 @@ def render_timeline(graph, console, *, show_subagents=False, compact=False):
         )
 
     console.print("")
-    legend = Text()
+    legend = Text(MARGIN)
     legend.append("● last active · │ also working then · lanes = wall-clock overlap", style="dim")
     if any(r.origin for r in recs):
         legend.append(" · ↺ /cleared: same pane, same lane", style="dim")
     console.print(legend, markup=False)
     linked = sum(1 for r in rows if links.get(r.id))
     console.print(
-        f"{len(rows)} sessions · {linked} linked · seed a session with  claude-graph <id>",
+        f"{MARGIN}{len(rows)} sessions · {linked} linked · seed a session with  claude-graph <id>",
         style="dim",
         markup=False,
     )
