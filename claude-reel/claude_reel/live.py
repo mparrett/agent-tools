@@ -24,6 +24,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 from .render_html import render, render_parts
@@ -173,7 +174,7 @@ def _allowed_host(host: str, port: int, tailnet: str | None = None) -> bool:
 MAX_REPLY_BYTES = 64 * 1024
 
 
-def make_handler(
+def make_routes(
     builder: Builder,
     token: str,
     port_ref: list,
@@ -181,184 +182,214 @@ def make_handler(
     reply_note=None,
     check=None,
     tailnet: str | None = None,
+    home: str | None = None,
 ):
-    """`sender(text)` delivers a reply and returns whether the session has recorded it
+    """One session's routes, as `get(h)` and `post(h)` over a request handler `h`, so the
+    single-session server and the multi-session index (which mounts each session under
+    /s/<id8>/ and passes the rest of the path) share them. `home` is the deck's link back
+    to that index, if any.
+    `sender(text)` delivers a reply and returns whether the session has recorded it
     yet (raising send.SendError when it can't deliver);
     without one there is no reply bar, and `reply_note` says why. `check` names where
     to look when a reply is never recorded (the session's attach command)."""
 
     shots = Shots(builder.path)
 
+    def deny(h, code, why):
+        h.send_response(code)
+        h.send_header("Content-Type", "text/plain; charset=utf-8")
+        h.end_headers()
+        h.wfile.write(why.encode())
+
+    def get(h, path):
+        url = urlsplit(path)
+        if not _allowed_host(h.headers.get("Host", ""), port_ref[0], tailnet):
+            return deny(h, 403, "bad host\n")
+        if not secrets.compare_digest(parse_qs(url.query).get("t", [""])[0], token):
+            return deny(h, 403, "missing or wrong token\n")
+        if url.path == "/":
+            return page(h)
+        if url.path.startswith("/img/"):
+            return image(h, url.path)
+        if url.path.startswith("/body/"):
+            return body(h, url.path[len("/body/") :])
+        if url.path == "/find":
+            _ensure_built()
+            q = parse_qs(url.query).get("q", [""])[0].lower()
+            return send_json(h, 200, {"keys": builder.find(q) if q else []})
+        if url.path == "/events":
+            # EventSource reconnects to the same URL, so `v` is the page's first
+            # build; Last-Event-ID is the last one this browser applied.
+            since = h.headers.get("Last-Event-ID") or parse_qs(url.query).get("v", [""])[0]
+            return events(h, since)
+        return deny(h, 404, "not found\n")
+
+    def send_json(h, code, obj):
+        body = json.dumps(obj).encode()
+        h.send_response(code)
+        h.send_header("Content-Type", "application/json")
+        h.send_header("Content-Length", str(len(body)))
+        h.end_headers()
+        h.wfile.write(body)
+
+    def post(h, path):
+        url = urlsplit(path)
+        host = h.headers.get("Host", "")
+        if not _allowed_host(host, port_ref[0], tailnet):
+            return send_json(h, 403, {"error": "bad host"})
+        if not secrets.compare_digest(parse_qs(url.query).get("t", [""])[0], token):
+            return send_json(h, 403, {"error": "missing or wrong token"})
+        if url.path != "/send":
+            return send_json(h, 404, {"error": "not found"})
+        # This route types into an agent with a shell, so it is held tighter than
+        # the reads: the request must come from this page's own origin, and a JSON
+        # body means a cross-site form can't send it without a CORS preflight,
+        # which nothing here answers.
+        # The tailnet page is HTTPS: `tailscale serve` terminates TLS in front of us.
+        scheme = "https" if tailnet and _split_host(host)[0] == tailnet else "http"
+        if h.headers.get("Origin") != f"{scheme}://{host}":
+            return send_json(h, 403, {"error": "bad origin"})
+        if not h.headers.get("Content-Type", "").startswith("application/json"):
+            return send_json(h, 415, {"error": "send JSON"})
+        if sender is None:
+            return send_json(h, 409, {"error": reply_note or "replies are off"})
+        try:
+            n = int(h.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0:  # read(-1) would wait for the client to hang up
+            return send_json(h, 400, {"error": "bad Content-Length"})
+        if n > MAX_REPLY_BYTES:
+            return send_json(h, 413, {"error": "reply too long"})
+        try:
+            text = json.loads(h.rfile.read(n) or b"{}").get("text", "")
+        except (ValueError, AttributeError):  # bad JSON or bad UTF-8, or not an object
+            return send_json(h, 400, {"error": "bad JSON"})
+        if not isinstance(text, str) or not text.strip():
+            return send_json(h, 400, {"error": "nothing to send"})
+        try:
+            recorded = sender(text)
+        except SendError as e:
+            return send_json(h, 502, {"error": str(e)})
+        # Only an explicit False is pending: a sender that returns nothing delivered.
+        if recorded is False:
+            return send_json(h, 200, {"ok": True, "pending": True, "check": check})
+        return send_json(h, 200, {"ok": True, "pending": False})
+
+    def page(h):
+        try:
+            version, deck, _, _ = builder.current()
+        except Exception as e:  # no good build yet: say so rather than hang up
+            return deny(h, 500, f"claude-reel: can't build the deck: {e!r}\n")
+        body = render(
+            deck,
+            live_events=f"events?t={token}&v={version}",
+            live_send=f"send?t={token}" if sender else None,
+            reply_note=reply_note,
+            img=builder.img,
+            lazy=builder.stash,
+            home=home,
+        ).encode()
+        h.send_response(200)
+        h.send_header("Content-Type", "text/html; charset=utf-8")
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("Content-Length", str(len(body)))
+        h.end_headers()
+        h.wfile.write(body)
+
+    def _ensure_built():
+        # The bodies a page holds back come from a build. Under --agents a session's
+        # Builder can be dropped and remade while its tab stays open, and the new one
+        # has built nothing until something asks; a cheap stat once it has.
+        try:
+            builder.current()
+        except Exception:
+            pass  # no good build: the lookup below finds nothing and says so
+
+    def body(h, key):
+        _ensure_built()
+        got = builder.body(key)
+        if got is None:
+            return deny(h, 404, "no such chip body\n")
+        data = got.encode()
+        h.send_response(200)
+        h.send_header("Content-Type", "text/html; charset=utf-8")
+        h.send_header("X-Content-Type-Options", "nosniff")
+        # Keyed by a hash of its content, so a key always means the same bytes.
+        h.send_header("Cache-Control", "private, max-age=86400, immutable")
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        try:
+            h.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def image(h, path):
+        _, _, tool_id, n = (path.split("/") + [""])[:4]
+        # isascii too: isdigit() accepts '²', which int() then refuses.
+        got = shots.get(tool_id, int(n)) if n.isascii() and n.isdigit() else None
+        if got is None:
+            return deny(h, 404, "no such image\n")
+        data, ctype = got
+        h.send_response(200)
+        h.send_header("Content-Type", ctype)
+        h.send_header("X-Content-Type-Options", "nosniff")
+        # A tool result never changes, so the browser can keep it.
+        h.send_header("Cache-Control", "private, max-age=86400, immutable")
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        try:
+            h.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def events(h, since):
+        h.send_response(200)
+        h.send_header("Content-Type", "text/event-stream")
+        h.send_header("Cache-Control", "no-store")
+        h.end_headers()
+        # Diff against the build the browser holds, so a change landing between
+        # the page load (or a dropped connection) and this one still arrives.
+        # Aged out, or unknown: resend everything.
+        sent = builder.slides_at(since) or []
+        sent_version, last_write = None, time.monotonic()
+        try:
+            while True:
+                # Cheap when nothing changed: a stat, and the cached build.
+                version, _, slides, session = builder.current()
+                if version != sent_version:
+                    msg = {
+                        "changed": diff(sent, slides),
+                        "count": len(slides),
+                        "session": session,
+                    }
+                    h.wfile.write(f"id: {version}\ndata: {json.dumps(msg)}\n\n".encode())
+                    h.wfile.flush()
+                    sent, sent_version, last_write = slides, version, time.monotonic()
+                elif time.monotonic() - last_write > HEARTBEAT_SECONDS:
+                    h.wfile.write(b": hb\n\n")
+                    h.wfile.flush()
+                    last_write = time.monotonic()
+                time.sleep(POLL_SECONDS)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    return SimpleNamespace(get=get, post=post)
+
+
+def make_handler(*args, **kwargs):
+    """A request handler class serving one session at '/' (see make_routes)."""
+    routes = make_routes(*args, **kwargs)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # the terminal is the user's, not an access log
             pass
 
-        def _deny(self, code, why):
-            self.send_response(code)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(why.encode())
-
         def do_GET(self):
-            url = urlsplit(self.path)
-            if not _allowed_host(self.headers.get("Host", ""), port_ref[0], tailnet):
-                return self._deny(403, "bad host\n")
-            if not secrets.compare_digest(parse_qs(url.query).get("t", [""])[0], token):
-                return self._deny(403, "missing or wrong token\n")
-            if url.path == "/":
-                return self._page()
-            if url.path.startswith("/img/"):
-                return self._image(url.path)
-            if url.path.startswith("/body/"):
-                return self._body(url.path[len("/body/") :])
-            if url.path == "/find":
-                q = parse_qs(url.query).get("q", [""])[0].lower()
-                return self._json(200, {"keys": builder.find(q) if q else []})
-            if url.path == "/events":
-                # EventSource reconnects to the same URL, so `v` is the page's first
-                # build; Last-Event-ID is the last one this browser applied.
-                since = self.headers.get("Last-Event-ID") or parse_qs(url.query).get("v", [""])[0]
-                return self._events(since)
-            return self._deny(404, "not found\n")
-
-        def _json(self, code, obj):
-            body = json.dumps(obj).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            routes.get(self, self.path)
 
         def do_POST(self):
-            url = urlsplit(self.path)
-            host = self.headers.get("Host", "")
-            if not _allowed_host(host, port_ref[0], tailnet):
-                return self._json(403, {"error": "bad host"})
-            if not secrets.compare_digest(parse_qs(url.query).get("t", [""])[0], token):
-                return self._json(403, {"error": "missing or wrong token"})
-            if url.path != "/send":
-                return self._json(404, {"error": "not found"})
-            # This route types into an agent with a shell, so it is held tighter than
-            # the reads: the request must come from this page's own origin, and a JSON
-            # body means a cross-site form can't send it without a CORS preflight,
-            # which nothing here answers.
-            # The tailnet page is HTTPS: `tailscale serve` terminates TLS in front of us.
-            scheme = "https" if tailnet and _split_host(host)[0] == tailnet else "http"
-            if self.headers.get("Origin") != f"{scheme}://{host}":
-                return self._json(403, {"error": "bad origin"})
-            if not self.headers.get("Content-Type", "").startswith("application/json"):
-                return self._json(415, {"error": "send JSON"})
-            if sender is None:
-                return self._json(409, {"error": reply_note or "replies are off"})
-            try:
-                n = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                n = -1
-            if n < 0:  # read(-1) would wait for the client to hang up
-                return self._json(400, {"error": "bad Content-Length"})
-            if n > MAX_REPLY_BYTES:
-                return self._json(413, {"error": "reply too long"})
-            try:
-                text = json.loads(self.rfile.read(n) or b"{}").get("text", "")
-            except (ValueError, AttributeError):  # bad JSON or bad UTF-8, or not an object
-                return self._json(400, {"error": "bad JSON"})
-            if not isinstance(text, str) or not text.strip():
-                return self._json(400, {"error": "nothing to send"})
-            try:
-                recorded = sender(text)
-            except SendError as e:
-                return self._json(502, {"error": str(e)})
-            # Only an explicit False is pending: a sender that returns nothing delivered.
-            if recorded is False:
-                return self._json(200, {"ok": True, "pending": True, "check": check})
-            return self._json(200, {"ok": True, "pending": False})
-
-        def _page(self):
-            try:
-                version, deck, _, _ = builder.current()
-            except Exception as e:  # no good build yet: say so rather than hang up
-                return self._deny(500, f"claude-reel: can't build the deck: {e!r}\n")
-            body = render(
-                deck,
-                live_events=f"events?t={token}&v={version}",
-                live_send=f"send?t={token}" if sender else None,
-                reply_note=reply_note,
-                img=builder.img,
-                lazy=builder.stash,
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _body(self, key):
-            got = builder.body(key)
-            if got is None:
-                return self._deny(404, "no such chip body\n")
-            data = got.encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            # Keyed by a hash of its content, so a key always means the same bytes.
-            self.send_header("Cache-Control", "private, max-age=86400, immutable")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            try:
-                self.wfile.write(data)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-
-        def _image(self, path):
-            _, _, tool_id, n = (path.split("/") + [""])[:4]
-            # isascii too: isdigit() accepts '²', which int() then refuses.
-            got = shots.get(tool_id, int(n)) if n.isascii() and n.isdigit() else None
-            if got is None:
-                return self._deny(404, "no such image\n")
-            data, ctype = got
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("X-Content-Type-Options", "nosniff")
-            # A tool result never changes, so the browser can keep it.
-            self.send_header("Cache-Control", "private, max-age=86400, immutable")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            try:
-                self.wfile.write(data)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-
-        def _events(self, since):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            # Diff against the build the browser holds, so a change landing between
-            # the page load (or a dropped connection) and this one still arrives.
-            # Aged out, or unknown: resend everything.
-            sent = builder.slides_at(since) or []
-            sent_version, last_write = None, time.monotonic()
-            try:
-                while True:
-                    # Cheap when nothing changed: a stat, and the cached build.
-                    version, _, slides, session = builder.current()
-                    if version != sent_version:
-                        msg = {
-                            "changed": diff(sent, slides),
-                            "count": len(slides),
-                            "session": session,
-                        }
-                        self.wfile.write(f"id: {version}\ndata: {json.dumps(msg)}\n\n".encode())
-                        self.wfile.flush()
-                        sent, sent_version, last_write = slides, version, time.monotonic()
-                    elif time.monotonic() - last_write > HEARTBEAT_SECONDS:
-                        self.wfile.write(b": hb\n\n")
-                        self.wfile.flush()
-                        last_write = time.monotonic()
-                    time.sleep(POLL_SECONDS)
-            except (BrokenPipeError, ConnectionResetError):
-                return
+            routes.post(self, self.path)
 
     return Handler
 

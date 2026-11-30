@@ -22,6 +22,7 @@ claude-reel <id> --context none                    # hide injected context
 claude-reel <id> --no-credits                      # skip the closing credits card
 claude-reel <id> --live --open                     # follow a running session; reply if it's --bg
 claude-reel <id> --live --tailscale                # ...and on the tailnet, for your phone
+claude-reel --agents --open                        # every running session, from one server
 ```
 
 With the project installed, `uv run claude-reel …` works via the `[project.scripts]`
@@ -86,6 +87,15 @@ serve` already uses for something else. The server still binds only `127.0.0.1`,
 token is still required. Any device on your tailnet that has the URL can use the reply bar,
 so add `--no-reply` when you only want to read.
 
+**Every running session.** `--agents` serves one index of the sessions `claude agents
+--json` lists, newest work first: name, project, state, and whether it takes replies
+(background sessions do; interactive ones are read-only). Each row opens that session's
+live deck at `/s/<id8>/`, with a link back to the index. A deck is built the first time
+it is opened, so the index costs nothing per session, and only the few most recently
+opened stay built (a tab still streaming an older one holds that build until it closes). One token covers the index and every deck. `--tailscale`,
+`--no-reply`, `--port` and the deck options (`--density`, `--context`, …) apply to
+every session.
+
 **Run chips** open as a terminal: the whole command at a `$` prompt, shell-colored
 (commands, flags, strings, variables, operators; a heredoc's body stays plain), then its
 output, in red if the command failed. The coloring is done when the deck is built, so the
@@ -137,6 +147,8 @@ transcript.jsonl ──[extract]──▶ reel (beats) ──[curate]──▶ d
   and streams the slides that changed over server-sent events.
 - `send.py` — the reply bar's delivery: `claude attach` driven under a pty.
 - `shots.py` — `--live`'s screenshots: finds a tool result's image in the transcript.
+- `multi.py` — `--agents`: the index of running sessions, and each session's `live.py`
+  routes mounted under `/s/<id8>/`, built when first opened.
 - `tailnet.py` — `--tailscale`: maps the live port with `tailscale serve` for the run.
 - `credits.py` — the closing card: subagents from the session's own pool, family and
   compactions from `claude-ls lineage --json` (a subprocess, so no import of claude-ls).

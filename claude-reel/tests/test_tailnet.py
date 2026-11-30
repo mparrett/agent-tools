@@ -7,6 +7,7 @@ import os
 import subprocess
 import threading
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from claude_reel import live, tailnet
@@ -201,3 +202,18 @@ def test_a_second_signal_does_not_cut_the_tailnet_cleanup_short(fake_tailscale, 
         proc.kill()
     assert "unmapped" in log.read_text(), err.decode()
     assert b"Traceback" not in err and proc.returncode == 0, err.decode()
+
+
+def test_a_failed_unmapping_says_how_to_remove_it(fake_tailscale, capsys):
+    """Teardown used to swallow a failed `off` silently, leaving a mapping nobody was
+    told about."""
+    log, _ = fake_tailscale
+    exe = Path(os.environ["PATH"].split(os.pathsep)[0]) / "tailscale"
+    exe.write_text(
+        exe.read_text().replace("exit 0\n", 'case "$*" in *off) exit 1;; esac\nexit 0\n')
+    )
+    with tailnet.expose(4321):
+        pass
+    err = capsys.readouterr().err
+    assert "couldn't remove the tailnet mapping" in err
+    assert "tailscale serve --https=4321 off" in err
