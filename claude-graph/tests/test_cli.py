@@ -181,3 +181,13 @@ def test_seed_render_caps_members():
     buf = io.StringIO()
     render_seed(g, "seedaaaa", Console(file=buf, no_color=True, width=200), limit=2)
     assert "+3 more" in buf.getvalue()  # 5 co-members, 2 shown
+
+
+def test_frontier_groups_by_project_by_default(monkeypatch):
+    # The HTML page's frontier column opens grouped by project; the CLI matches it.
+    seen = []
+    monkeypatch.setattr(cli, "_load_window", lambda *a, **kw: ([], 0))
+    monkeypatch.setattr(cli, "render_frontier", lambda *a, by, **kw: seen.append(by))
+    cli.main(["frontier", "today", "--no-color"])
+    cli.main(["frontier", "today", "--by", "recent", "--no-color"])
+    assert seen == ["project", "recent"]

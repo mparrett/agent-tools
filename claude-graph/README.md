@@ -80,11 +80,11 @@ oldest activity. `frontier` lists each pane chain's latest session (see below).
 
 `frontier [window]` answers "where does each thread of work stand": one row per pane
 chain (a session plus everything `/clear`ed from it), showing its latest session,
-newest first. `--by project` groups the rows by project, with the most recently touched
-project first and each group newest first. The unit is the chain, not the lane: lanes
+grouped by project, with the most recently touched project first and each group newest
+first; `--by recent` gives one list, newest first. The unit is the chain, not the lane: lanes
 are a layout, and a freed lane gets reused by an unrelated session. The JSON document
 carries the same list as `frontier`, and the HTML page's frontier column has
-`lanes · recent · project` modes that draw it. In a sorted mode, `align` gives each chain its own chart lane in the frontier's order, so each row sits level with its bars (off by default: the packed layout shows overlap in less height).
+`lanes · recent · project` modes that draw it, opening in `project` like the CLI. In a sorted mode, `align` gives each chain its own chart lane in the frontier's order, so each row sits level with its bars (on by default; turn it off for the packed layout, which shows overlap in less height).
 
 ### HTML
 
