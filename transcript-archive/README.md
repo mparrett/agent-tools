@@ -70,7 +70,7 @@ is a LaunchAgent template: fill in the two placeholders and load it as its
 header comment says. With cron:
 
 ```cron
-15 3 * * * PATH=/usr/local/bin:/usr/bin:/bin /path/to/agent-tools/bin/transcript-archive --older-than --apply >> "$HOME/.cache/transcript-archive.log" 2>&1
+15 3 * * * PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin /path/to/agent-tools/bin/transcript-archive --older-than --apply >> "$HOME/.cache/transcript-archive.log" 2>&1
 ```
 
 Back up the archive dir with whatever you already use. After archiving, it is

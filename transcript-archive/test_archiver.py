@@ -480,7 +480,10 @@ def test_restamp_fixes_an_old_stub_and_keeps_everything_else(tmp_path):
     ta.restamp(str(projects), apply=True)
     assert t.read_bytes() == once
     ta.restore(str(projects), str(archive_dir), SID[:8])
-    assert json.loads(t.read_text())["uuid"] == "u1"
+    first, *rest = t.read_text().splitlines()
+    assert json.loads(first)["uuid"] == "u1"
+    # The title appended to the stub after archiving is carried over.
+    assert [json.loads(x)["customTitle"] for x in rest] == ["kept as written"]
 
 
 def old_style_stubs(tmp_path, n):
@@ -609,6 +612,56 @@ def test_a_huge_head_is_capped_so_the_stub_stays_detectable(tmp_path):
     run(projects, archive_dir, "--older-than", "75d", "--apply")
     assert t.stat().st_size < 2 * ta.MAX_HEAD_BYTES
     assert ta.is_stub(str(t))
+
+
+def test_restore_keeps_a_rename_made_after_archiving(tmp_path):
+    projects, archive_dir, t = setup(tmp_path)
+    orig = t.read_bytes()
+    archive(projects, archive_dir)
+    renamed = rec(type="custom-title", customTitle="renamed later", sessionId=SID)
+    with open(t, "a") as f:
+        f.write(renamed)
+    ta.restore(str(projects), str(archive_dir), SID[:8])
+    assert t.read_bytes() == orig + renamed.encode()
+    assert list(archive_dir.glob("-proj/*.stub-*.jsonl"))
+
+
+def test_restore_without_changes_adds_nothing(tmp_path):
+    projects, archive_dir, t = setup(tmp_path)
+    orig = t.read_bytes()
+    archive(projects, archive_dir)
+    ta.restore(str(projects), str(archive_dir), SID[:8])
+    assert t.read_bytes() == orig
+    assert not list(archive_dir.glob("-proj/*.stub-*.jsonl"))
+
+
+def test_restore_refuses_a_live_session(tmp_path, monkeypatch):
+    projects, archive_dir, t = setup(tmp_path)
+    archive(projects, archive_dir)
+    stub = t.read_bytes()
+    monkeypatch.setattr(ta, "process_commands", lambda: f"claude --resume {SID}")
+    with pytest.raises(SystemExit, match="live"):
+        ta.restore(str(projects), str(archive_dir), SID[:8])
+    assert t.read_bytes() == stub
+
+
+def test_restore_stops_if_the_stub_changes_meanwhile(tmp_path, monkeypatch):
+    projects, archive_dir, t = setup(tmp_path)
+    archive(projects, archive_dir)
+    real = ta.unpack_verified
+
+    def unpack_then_append(info, tmp):
+        real(info, tmp)
+        with open(t, "a") as f:
+            f.write(rec(type="user", uuid="late", parentUuid=None))
+
+    monkeypatch.setattr(ta, "unpack_verified", unpack_then_append)
+    with pytest.raises(SystemExit, match="changed"):
+        ta.restore(str(projects), str(archive_dir), SID[:8])
+    assert ta.is_stub(str(t)) and t.read_text().endswith(
+        rec(type="user", uuid="late", parentUuid=None)
+    )
+    assert not list(projects.glob("-proj/*.restore"))
 
 
 if __name__ == "__main__":

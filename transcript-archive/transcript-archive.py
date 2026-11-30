@@ -663,6 +663,11 @@ def restore(projects, archive, sid):
         raise SystemExit(
             f"expected one session matching {sid}, found {len(sessions)}: {sorted(sessions)}"
         )
+    # A live session may be appending to its stub, and the restore would
+    # overwrite whatever it wrote while the archive was unpacking.
+    (only,) = sessions
+    if only in process_commands():
+        raise SystemExit(f"a live process names session {only}; stop it before restoring")
     keep = restore_keep_days()
     for p in stubs:
         restore_stub(archive, p, keep)
@@ -691,7 +696,34 @@ def restore_gone(archive, r, keep):
     print(f"restored {path} from the manifest (its stub was gone)")
 
 
+def new_metadata(tail_meta, original, note_uuid):
+    """Metadata records written to the stub after archiving, such as a rename.
+
+    The stub's own metadata records are copies of the original's, except
+    last-prompt, which build_stub pointed at the note."""
+    have = set()
+    with open(original, "rb") as f:
+        for raw in f:
+            if b'"uuid"' in raw:
+                continue
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(rec, dict) and rec.get("type") in META_LAST | META_ALL:
+                have.add(json.dumps(rec, sort_keys=True))
+    return [
+        r
+        for r in tail_meta
+        if json.dumps(r, sort_keys=True) not in have
+        and not (r.get("type") == "last-prompt" and r.get("leafUuid") == note_uuid)
+    ]
+
+
 def restore_stub(archive, path, keep):
+    # The stat comes before the read, so anything appended after it shows up
+    # as a change below and the restore stops rather than losing it.
+    st = os.stat(path)
     recs, i = read_stub(path)
     info = recs[i]["transcriptArchive"]
     # Records appended after the stub's own (a session resumed after archiving)
@@ -700,18 +732,26 @@ def restore_stub(archive, path, keep):
     later = [r for r in recs[i + 2 :] if "uuid" in r]
     tmp = path + ".restore"
     unpack_verified(info, tmp)
-    st = os.stat(path)
-    if later:
+    # With no new turns, only metadata added since (a rename, say) is kept.
+    added = [] if later else new_metadata(tail_meta, tmp, recs[i + 1].get("uuid"))
+    if later or added:
         backup = info["path"].replace(".jsonl.zst", f".stub-{int(time.time())}.jsonl")
         shutil.copy2(path, backup)
+        carry = recs[i : i + 2] + later + tail_meta if later else added
         with open(tmp, "a") as f:
             f.writelines(
-                json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n"
-                for r in recs[i : i + 2] + later + tail_meta
+                json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in carry
             )
-        print(f"carried over {len(later)} records added after archiving; stub saved to {backup}")
+        print(
+            f"carried over {len(later) or len(added)} records added after archiving; "
+            f"stub saved to {backup}"
+        )
     else:
         os.utime(tmp, (st.st_atime, restored_mtime(info["origMtime"], keep)))
+    now = os.stat(path)
+    if (now.st_size, now.st_mtime) != (st.st_size, st.st_mtime):
+        os.unlink(tmp)
+        raise SystemExit(f"{path} changed while restoring; nothing restored, try again")
     os.replace(tmp, path)
     manifest_add(
         archive,
@@ -720,7 +760,7 @@ def restore_stub(archive, path, keep):
             "sid": stem(path),
             "transcript": path,
             "restoredAt": now_iso(),
-            "carriedOver": len(later),
+            "carriedOver": len(later) + len(added),
         },
     )
     print(f"restored {path} ({human(os.path.getsize(path))}); archive kept at {info['path']}")
