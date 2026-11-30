@@ -119,7 +119,7 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 /* rows: compact. A pinned project header takes one lane, so it shrinks with it. */
 .compact #frontier .fr { font-size: 11px; }
 .compact #frontier .fchip { font-size: 10px; line-height: 1.2; padding-top: 0; padding-bottom: 0; }
-.compact #frontier .fgh.pinned { height: 14px; font-size: 10px; }
+.compact #frontier .fgh.pinned { font-size: 10px; }
 #frontier .falign { font: inherit; font-size: 10px; color: var(--muted); background: none; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; line-height: 16px; }
 #frontier .falign[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
@@ -245,7 +245,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   </span>
   <span class="meta">rows:</span>
   <span class="seg-toggle" id="rows">
-    <button data-rows="24" title="24px rows">comfortable</button><button data-rows="18" title="18px rows: about a quarter more lanes on screen">compact</button>
+    <button data-rows="24" title="24px rows">comfortable</button><button data-rows="18" title="18px rows: about a third more lanes on screen">compact</button>
   </span>
   <span class="meta">idle:</span>
   <span class="seg-toggle" id="idle">
@@ -513,7 +513,7 @@ function keyItem(label, draw) {
 keyItem("active stretch", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)"})));
 keyItem("open, idle", sv => sv.append(el("svg:line", {x1: 2, x2: 26, y1: 7, y2: 7, class: "span"})));
 keyItem("/clear: same pane, next session", sv => sv.append(el("svg:path", {d: "M2,3 C14,3 14,11 26,11", class: "lineage"})));
-keyItem("shares a PR, branch or file (the selection's links, or every link under links:)", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
+keyItem("shares a PR, branch or file (which ones are drawn follows the links: setting)", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
 keyItem("faded: filtered out, or unrelated to the selection", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)", class: "dim"})));
 keyItem("session id: click to toggle and copy", sv => {
   const g = el("svg:g", {class: "pill"});
@@ -919,6 +919,7 @@ function drawFrontier() {
       if (sl.header) {
         row = groupHead(sl.header, sl.es);
         row.classList.add("pinned");
+        row.style.height = (LANE_H - 4) + "px";
       } else if (sl.e) {
         row = frontierRow(sl.e.s, sl.e.end, focus, {chip: frontierMode === "recent", chainLen: sl.e.sessions});
       } else return;
