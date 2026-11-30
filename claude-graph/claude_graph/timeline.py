@@ -116,3 +116,52 @@ def session_links(graph, *, include_scaffold=False) -> dict:
     for m in links:
         links[m].sort(key=lambda go: (go[0].precedence, -group_weight(go[0])))
     return links
+
+
+def last_active(rec):
+    """A session's last activity as an aware datetime: the end of its final activity
+    segment, else its own end/start. None when undatable."""
+    if rec.segments:
+        end = parse_ts(rec.segments[-1][1])
+        if end is not None:
+            return end
+    span = _span(rec)
+    return span[1] if span else None
+
+
+def frontier(records, *, since=None) -> list:
+    """Where each thread of work stands: one entry per pane chain — a root session and
+    every session `/clear`ed from it, which share `origin` — whose latest session was
+    active at or after `since` (an aware datetime; None = no bound). Newest first.
+
+    The unit is the chain, not the lane: lanes are a layout, and a freed lane is
+    reused by an unrelated session, so "each lane's latest session" can hide a live
+    thread behind whatever landed in its slot. Entries are
+    `{session, chain, sessions, last}`: the latest session's id, the chain's root id
+    (the root itself may be outside `records`), how many of the chain's sessions are
+    in `records`, and the latest session's last activity."""
+    chains: dict = {}
+    for r in records:
+        t = last_active(r)
+        if t is not None:
+            chains.setdefault(r.origin or r.id, []).append((t, r))
+    out = []
+    for root, members in chains.items():
+        t, latest = max(members, key=lambda m: m[0])
+        if since is not None and t < since:
+            continue
+        out.append({"session": latest.id, "chain": root, "sessions": len(members), "last": t})
+    out.sort(key=lambda e: e["last"], reverse=True)
+    return out
+
+
+def group_by_project(entries, project_of) -> list:
+    """Frontier entries as `[(project, entries)]`: groups ordered by their newest entry,
+    so the project touched most recently leads, and entries newest first within a
+    group. Recency rather than name order because the question the grouping answers
+    is "where is work happening". `entries` must already be newest first, as
+    `frontier` returns them; dict insertion order then does the rest."""
+    groups: dict = {}
+    for e in entries:
+        groups.setdefault(project_of(e), []).append(e)
+    return list(groups.items())

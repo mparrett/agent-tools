@@ -664,3 +664,69 @@ def render_seed(graph, seed_id, console, *, show_subagents=False, limit=None, co
             mt.append(f" +{hidden} more", style="dim")
             console.print(mt, markup=False)
     _footer(console, graph, len(my_groups))
+
+
+def render_frontier(graph, entries, console, *, by="recent", now=None):
+    """Frontier view: where each pane chain stands — its latest session — newest
+    first (`by="recent"`), or grouped by project with the most recently touched
+    project first (`by="project"`). `entries` is `timeline.frontier`'s list."""
+    from datetime import datetime, timezone
+
+    from .timeline import group_by_project
+
+    now = now or datetime.now(timezone.utc)
+    if not entries:
+        console.print("no active threads in this window.", style="dim", markup=False)
+        return
+
+    def rec_of(e):
+        return graph.records[e["session"]]
+
+    def ago(e):
+        d = now - e["last"]
+        return "now" if d.total_seconds() < 60 else f"{_dur_text(d)} ago"
+
+    styles: dict = {}
+    for e in entries:
+        p = _project(rec_of(e))
+        if p not in styles:
+            styles[p] = PROJECT_PALETTE[len(styles) % len(PROJECT_PALETTE)]
+
+    head = Text()
+    head.append(f"frontier · {len(entries)} threads · {len(styles)} projects")
+    console.print(head, style="bold", markup=False)
+
+    def row(e, indent, show_project):
+        rec = rec_of(e)
+        t = Text(indent)
+        t.append(f"{rec.id[:8]}  ")
+        t.append(f"{ago(e):>10}", style=TIME_STYLE)
+        if show_project:
+            t.append("  ")
+            t.append(_trunc(_project(rec), 18).ljust(18), style=styles.get(_project(rec), ""))
+        if e["sessions"] > 1:
+            t.append("  ")
+            t.append("↺", style=TREE_STYLE)
+            t.append(f"{e['sessions']}", style=TAG_STYLE)
+        if rec.first_user:
+            t.append(f'  "{_trunc(rec.first_user, 60)}"', style="dim")
+        console.print(t, markup=False)
+
+    if by == "project":
+        for proj, group in group_by_project(entries, lambda e: _project(rec_of(e))):
+            h = Text()
+            h.append("── ", style=TREE_STYLE)
+            h.append(proj, style=f"bold {styles.get(proj, '')}".strip())
+            h.append(f" · {len(group)} · {ago(group[0])}", style=TAG_STYLE)
+            console.print(h, markup=False)
+            for e in group:
+                row(e, "   ", show_project=False)
+    else:
+        for e in entries:
+            row(e, "", show_project=True)
+
+    console.print("")
+    note = "one row per pane chain: its latest session"
+    if any(e["sessions"] > 1 for e in entries):
+        note += " · ↺N: N sessions in the chain (/clear)"
+    console.print(note, style="dim", markup=False)
