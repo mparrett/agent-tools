@@ -127,10 +127,17 @@ g.lit .seg { stroke: var(--sel); stroke-width: 2; }
 #frontier.collapsed .fchip { width: auto; padding: 0; border: 0; background: none;
   font-size: 0; }
 #frontier.collapsed .fchip::before { margin: 0; width: 10px; height: 10px; }
+#frontier .falign .aicon { display: none; }
+/* Phone width: just wide enough for the header's controls on one line (align becomes
+   an icon). Row chips shrink to their dot; group headers keep the project name, since
+   the name is all they say. */
 @media (max-width: 860px) {
-  #frontier { flex-basis: 150px; }
-  #frontier .fword { display: none; }
-  #frontier .fchip { width: auto; padding: 0; border: 0; background: none; font-size: 0; }
+  #frontier { flex-basis: 176px; }
+  #frontier .fh { gap: 4px; }
+  #frontier .fword, #frontier .falign .aword { display: none; }
+  #frontier .falign .aicon { display: inline; }
+  #frontier .fmode button, #frontier .falign { padding: 0 4px; }
+  #frontier .fr .fchip { width: auto; padding: 0; border: 0; background: none; font-size: 0; }
 }
 #frontier.collapsed { flex-basis: 30px; }
 #frontier.collapsed .fh { left: 0; right: 0; text-align: center; }
@@ -759,7 +766,8 @@ function drawFrontier() {
     }
     head.append(seg);
     if (frontierMode !== "lanes") {
-      const a = el("button", {class: "falign", "aria-pressed": String(alignLanes), title: alignLanes ? "pack the chart's lanes again" : "give each row its own chart lane, in this order"}, "align");
+      const a = el("button", {class: "falign", "aria-pressed": String(alignLanes), title: alignLanes ? "pack the chart's lanes again" : "give each row its own chart lane, in this order"});
+      a.append(el("span", {class: "aword"}, "align"), el("span", {class: "aicon"}, "⇅"));
       a.addEventListener("click", () => setAlign(!alignLanes));
       head.append(a);
     }
