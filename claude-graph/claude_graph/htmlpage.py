@@ -530,6 +530,10 @@ function drawChart() {
   // Pills are drawn last so no bar covers them; overlap is fine, their fill is 80%
   // opaque. A selected or opened pill is drawn even without room, so where one sits on
   // another session's bar, its click handler hands the click to that bar.
+  // Ambient links go under the bars, so a click on a bar's edge where arcs end still
+  // selects that bar. Filled below, once the bars are drawn.
+  const ambient = el("svg:g");
+  svg.append(ambient);
   const pillLayer = el("svg:g");
   for (const s of shown) {
     const y = laneY(s.lane) + LANE_H / 2;
@@ -571,24 +575,30 @@ function drawChart() {
   // shared work shows without selecting session by session. The selection's own arcs
   // are drawn at full strength below, so its edges are skipped here.
   if (linksMode !== "selection") {
-    const layer = el("svg:g");
+    const layer = ambient;
     for (const e of doc.edges) {
       const a = byId.get(e.a), b = byId.get(e.b);
       if (!a || !b || !a.vis.length || !b.vis.length) continue;
       if (linksMode === "cross" && (a.project || "?") === (b.project || "?")) continue;
       if (selected && (e.a === selected || e.b === selected)) continue;
+      // An arc between faded sessions would outshine them; it goes with them.
+      if (!matches(a) || !matches(b) || (focus && !(focus.has(e.a) && focus.has(e.b)))) continue;
       const ax = x(a.vis[0][0]), ay = laneY(a.lane) + LANE_H / 2;
       const bx = x(b.vis[0][0]), by = laneY(b.lane) + LANE_H / 2;
       const lift = Math.min(60, 10 + Math.abs(bx - ax) / 8);
-      const path = el("svg:path", {d: `M${ax},${ay} Q${(ax + bx) / 2},${Math.min(ay, by) - lift} ${bx},${by}`, class: "edge ambient"});
+      const path = el("svg:path", {d: `M${ax},${ay} Q${(ax + bx) / 2},${Math.min(ay, by) - lift} ${bx},${by}`, class: "edge ambient", "data-a": e.a, "data-b": e.b});
       path.append(el("svg:title", {}, short(e.a) + " " + (a.project || "?") + " ↔ " + short(e.b) + " " + (b.project || "?") + "\n" +
         e.artifacts.map(([k, v]) => k + " " + (k === "file" ? v.split("/").pop() : v)).join(", ")));
-      path.addEventListener("mouseenter", () => { lightLane(e.a, true); lightLane(e.b, true); });
-      path.addEventListener("mouseleave", () => { lightLane(e.a, false); lightLane(e.b, false); });
-      path.addEventListener("click", () => select(e.a));
       layer.append(path);
     }
-    svg.append(layer);
+    // One delegated pair of listeners rather than three per arc: a shared file can
+    // yield hundreds of edges, and the chart redraws on every zoom step.
+    const light = on => ev => {
+      const t = ev.target;
+      if (t.dataset && t.dataset.a) { lightLane(t.dataset.a, on); lightLane(t.dataset.b, on); }
+    };
+    layer.addEventListener("mouseover", light(true));
+    layer.addEventListener("mouseout", light(false));
   }
   svg.append(pillLayer);
 
