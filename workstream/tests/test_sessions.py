@@ -605,3 +605,52 @@ def test_a_code_change_invalidates_the_overlap_cache(store, tmp_path, monkeypatc
     monkeypatch.setattr(sessions, "_code_stamp", "a-different-build")
     sessions.overlap_facts([S_MAIN])
     assert len(calls) == 1
+
+
+def _zstd_compress(data: bytes) -> bytes:
+    try:
+        from compression import zstd  # 3.14+
+    except ImportError:
+        import zstandard
+
+        return zstandard.ZstdCompressor().compress(data)
+    return zstd.compress(data)
+
+
+def test_cheap_read_of_an_archive_stub_reads_head_and_tail_of_the_original(tmp_path, monkeypatch):
+    # A stub is small enough for the cheap path's read-once branch, but it lacks
+    # the original's last turns. The cheap read must reach them without parsing
+    # the whole archive the way a full read does.
+    first = {"type": "user", "sessionId": S_MAIN, "timestamp": ts(0)}
+    filler = {"type": "assistant", "message": {"content": "x" * 1000}}
+    last = {"type": "assistant", "message": {"content": "the last word"}}
+    n_filler = (sessions.HEAD_BYTES + sessions.TAIL_BYTES) // 1000 * 2
+    original = "".join(json.dumps(r) + "\n" for r in [first, *[filler] * n_filler, last])
+    archive = tmp_path / "s.jsonl.zst"
+    archive.write_bytes(_zstd_compress(original.encode()))
+    marker = {"type": "system", "transcriptArchive": {"path": str(archive)}}
+    stub = tmp_path / "s.jsonl"
+    stub.write_text(json.dumps(first) + "\n" + json.dumps(marker) + "\n")
+
+    def boom(_path):
+        raise AssertionError("full read of a stub")
+
+    monkeypatch.setattr(sessions.seam, "load_raw_entries", boom)
+    got = sessions._cheap_entries(stub)
+    assert got[0] == first
+    assert got[-1] == last
+    assert len(got) < n_filler // 2
+
+
+def test_cheap_read_of_a_stub_with_a_damaged_archive_falls_back_to_the_stub(tmp_path):
+    first = {"type": "user", "sessionId": S_MAIN, "timestamp": ts(0)}
+    body = "".join(json.dumps({"type": "assistant", "n": i}) + "\n" for i in range(5000))
+    archive = tmp_path / "s.jsonl.zst"
+    whole = _zstd_compress(body.encode())
+    mid = len(whole) // 2
+    # Zeroed bytes mid-frame fail mid-read; a plain truncation ends silently.
+    archive.write_bytes(whole[:mid] + bytes(64) + whole[mid + 64 :])
+    marker = {"type": "system", "transcriptArchive": {"path": str(archive)}}
+    stub = tmp_path / "s.jsonl"
+    stub.write_text(json.dumps(first) + "\n" + json.dumps(marker) + "\n")
+    assert [r["type"] for r in sessions._cheap_entries(stub)] == ["user", "system"]
