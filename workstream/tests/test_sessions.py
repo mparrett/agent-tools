@@ -605,3 +605,18 @@ def test_a_code_change_invalidates_the_overlap_cache(store, tmp_path, monkeypatc
     monkeypatch.setattr(sessions, "_code_stamp", "a-different-build")
     sessions.overlap_facts([S_MAIN])
     assert len(calls) == 1
+
+
+def test_cheap_read_of_an_archive_stub_never_opens_the_archive(tmp_path, monkeypatch):
+    # A stub is small, so the cheap path used to take its full-read branch, which
+    # reads a stub through to its whole archive. The stub alone is the answer.
+    stub = tmp_path / "s.jsonl"
+    marker = {"type": "system", "transcriptArchive": {"path": str(tmp_path / "gone.zst")}}
+    first = {"type": "user", "sessionId": S_MAIN, "timestamp": ts(0)}
+    stub.write_text(json.dumps(first) + "\n" + json.dumps(marker) + "\n")
+
+    def boom(_path):
+        raise AssertionError("full read of a stub")
+
+    monkeypatch.setattr(sessions.seam, "load_raw_entries", boom)
+    assert [r["type"] for r in sessions._cheap_entries(stub)] == ["user", "system"]

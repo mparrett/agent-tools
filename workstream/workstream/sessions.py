@@ -265,6 +265,11 @@ def _cheap_entries(path: Path) -> list[dict]:
         return []
     # Head and tail would overlap and double-count; read a small file once.
     if size <= HEAD_BYTES + TAIL_BYTES:
+        # An archive stub is always small, but a full read of one decompresses the
+        # whole archive behind it. The stub alone is what head + tail would have
+        # given: the original's head, then its latest metadata.
+        if seam.is_transcript_stub(path):
+            return _head_entries(path, size + 1)
         return _full_entries(path)
     return _head_entries(path) + seam.tail_entries(path, TAIL_BYTES)
 
