@@ -16,6 +16,13 @@ const COMMAND = 'workstream'
 // so the pane refreshes far less often, and only while it is open.
 const BADGE_EVERY_MS = 60_000
 const FRONTIER_EVERY_MS = 5 * 60_000
+// But every live session runs this timer, idle ones included, and each run is a
+// uv + Python start, so N open sessions cost N process starts a minute. A
+// session changes its own attachment only while it works, so a tick with no
+// prompt or tool call since the last refresh only redraws the badge from what
+// it has; this floor still picks up what another session changed, within a
+// quarter hour.
+const IDLE_REFRESH_MS = 15 * 60_000
 
 const INITIAL: WorkstreamView = { attached: null, frontiers: [], error: null, isLoading: false }
 // Change the tag when WorkstreamView's fields change: a value outlives a reload.
@@ -60,7 +67,24 @@ async function isPaneOpen($: EngineInterface): Promise<boolean> {
 }
 
 
+// Set by a prompt or tool call, cleared as a refresh starts: whether the badge
+// tick needs the CLI.
+let activeSinceRefresh = true
+let lastRefreshAt = 0
+
+async function badgeTick($: EngineInterface): Promise<void> {
+  const v = await read($, view)
+  const now = await $.clock.now()
+  if (activeSinceRefresh || v.error || now - lastRefreshAt >= IDLE_REFRESH_MS) return kick($, false)
+  // Where the pane is drawn can change with no event, and the badge and band
+  // follow it: the band redraws on a write to the view, so the same view is
+  // written back.
+  await showBadge($, await update($, view, cur => ({ ...cur })))
+}
+
 async function refresh($: EngineInterface, withFrontier: boolean): Promise<void> {
+  activeSinceRefresh = false
+  lastRefreshAt = await $.clock.now()
   await update($, view, v => ({ ...v, isLoading: true }))
   let attached: Attachment[] | null = null
   let frontiers: FrontierView[] | undefined
@@ -153,7 +177,7 @@ export const register: Register = (on, options) => {
     // Whatever started before is stopped first, so a second start never doubles the polling.
     for (const t of timers) t.cancel()
     timers = [
-      $.clock.every(BADGE_EVERY_MS, () => void kick($, false)),
+      $.clock.every(BADGE_EVERY_MS, () => void badgeTick($)),
       $.clock.every(FRONTIER_EVERY_MS, async () => {
         if (await isPaneOpen($)) void kick($, true)
       }),
@@ -197,6 +221,18 @@ export const register: Register = (on, options) => {
     if (!opened.isPlaced) return { text: `Workstream pane waiting: ${opened.reason}. /workstream cancels it.` }
     return { text: pane ? 'Workstream pane brought forward. /workstream close closes it.' : 'Workstream pane opened. /workstream close closes it.' }
   }).catch(() => ({ text: 'The workstream pane could not be opened or closed; see claude --debug.' }))
+
+  on('prompt.submit', ($, e, next) => {
+    activeSinceRefresh = true
+    return next(e)
+  })
+  // Any tool call, not only the Bash commands touchesWorkstream recognises: an
+  // attach can come through a wrapper (`uv run workstream …`) or a subagent,
+  // and a long turn would otherwise spend its prompt on the first tick.
+  on('tool.call', ($, e, next) => {
+    activeSinceRefresh = true
+    return next(e)
+  })
 
   // Never a gate: a failed refresh must not refuse the command it watched.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {

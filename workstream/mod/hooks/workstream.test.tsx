@@ -549,3 +549,45 @@ test('/workstream with arguments points at the skill and leaves the pane alone',
   expect((await $.command.run(slash('attach'))).text).toBe('Usage: /workstream [close]; /workstream-manage runs the skill.')
   expect(opened).toEqual([])
 })
+
+test('an idle session redraws the badge without running the CLI, until a prompt or the floor', async ($, on) => {
+  const clock = mock.clock(on)
+  let lsCalls = 0
+  on('session.id', () => ({ value: 'sid' }))
+  on('process.run', (_, e) => {
+    if (e.argv.includes('ls')) lsCalls += 1
+    return ok(JSON.stringify([]))
+  })
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.panes', () => ({ value: [] }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => e)
+  on('tool.call', () => ({ result: {} }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(lsCalls).toBe(1)
+
+  // Idle: ten badge ticks, no process started.
+  await clock.advance(10 * 60_000)
+  await clock.settle()
+  expect(lsCalls).toBe(1)
+
+  // A prompt makes the next tick go to the store.
+  await $.prompt.submit({ text: 'hello', wait: false, origin: { kind: 'composer' } })
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(lsCalls).toBe(2)
+
+  // Later in the same turn, a tool call the Bash matcher doesn't recognise
+  // (an attach through a wrapper) still brings the next tick to the store.
+  await $.tool.call({ tool: 'Bash', command: 'uv run workstream attach demo' })
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(lsCalls).toBe(3)
+
+  // Idle again: the quarter-hour floor still refreshes.
+  await clock.advance(15 * 60_000)
+  await clock.settle()
+  expect(lsCalls).toBe(4)
+})
