@@ -143,3 +143,85 @@ def test_a_failed_rebuild_keeps_the_last_good_deck(tmp_path, capsys):
     assert b.current() is good
     with pytest.raises(FileNotFoundError):  # no good build to fall back on
         live.Builder(tmp_path / "t.jsonl", build).current()
+
+
+def test_large_chip_bodies_stay_on_the_server_until_asked_for(tmp_path):
+    f = tmp_path / "lazy0000-0000.jsonl"
+    # Escaped, the angle brackets make this body several KB: over LAZY_MIN.
+    big = "zebra-marker " + "<b>" * 500
+    think = {
+        "type": "assistant",
+        "timestamp": "2026-11-24T12:01:30Z",
+        "message": {
+            "role": "assistant",
+            "model": "m",
+            "content": [{"type": "thinking", "thinking": big}],
+        },
+    }
+    f.write_text(_line("user", 1) + json.dumps(think) + "\n" + _line("first answer", 1))
+    builder = live.Builder(f, lambda: curate(extract(f)))
+    port = [0]
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), live.make_handler(builder, "tok", port))
+    srv.daemon_threads = True
+    port[0] = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        status, r = _get(port[0], "/?t=tok")
+        page = r.read().decode()
+        assert status == 200 and "zebra-marker" not in page
+        key = re.search(r'class="chip-body lazy" data-body="([0-9a-f]{16})"', page).group(1)
+
+        status, r = _get(port[0], f"/body/{key}?t=tok")
+        body = r.read().decode()
+        assert status == 200 and "zebra-marker" in body and "&lt;b&gt;" in body
+        assert "immutable" in r.getheader("Cache-Control")
+        assert _get(port[0], f"/body/{key}")[0] == 403  # the token gates it like every route
+        assert _get(port[0], "/body/0000000000000000?t=tok")[0] == 404
+
+        # find answers for the bodies the page doesn't hold, on their text, not markup
+        status, r = _get(port[0], "/find?t=tok&q=zebra-marker")
+        assert status == 200 and json.loads(r.read()) == {"keys": [key]}
+        assert json.loads(_get(port[0], "/find?t=tok&q=chip-body")[1].read()) == {"keys": []}
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_static_decks_keep_every_body_inline(tmp_path):
+    from claude_reel.render_html import render
+
+    f = tmp_path / "stat0000-0000.jsonl"
+    think = {
+        "type": "assistant",
+        "timestamp": "2026-11-24T12:01:30Z",
+        "message": {
+            "role": "assistant",
+            "model": "m",
+            "content": [{"type": "thinking", "thinking": "zebra " + "<b>" * 500}],
+        },
+    }
+    f.write_text(_line("user", 1) + json.dumps(think) + "\n")
+    html = render(curate(extract(f)))
+    assert "zebra" in html and 'class="chip-body lazy"' not in html
+
+
+def test_chips_rendered_open_keep_their_bodies_inline(tmp_path):
+    from claude_reel.render_html import render_parts
+
+    f = tmp_path / "fire0000-0000.jsonl"
+    think = {
+        "type": "assistant",
+        "timestamp": "2026-11-24T12:01:30Z",
+        "message": {
+            "role": "assistant",
+            "model": "m",
+            "content": [{"type": "thinking", "thinking": "zebra " + "<b>" * 500}],
+        },
+    }
+    f.write_text(_line("user", 1) + json.dumps(think) + "\n")
+    kept = []
+    # firehose opens every chip, so a kept-back body would be fetched at page load anyway
+    slides, _ = render_parts(curate(extract(f), density="firehose"), lazy=kept.append)
+    assert not kept and "zebra" in "".join(slides)
+    slides, _ = render_parts(curate(extract(f)), lazy=lambda h: "k" * 16)
+    assert 'data-body="kkkkkkkkkkkkkkkk"></div>' in "".join(slides)  # no text for find to hit

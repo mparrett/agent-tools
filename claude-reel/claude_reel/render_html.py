@@ -242,6 +242,8 @@ h1.title {
 .live { font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; margin-left: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
 .live.on { color: var(--amber); border-color: var(--amber-d); }
 .live.on::before { content: '● '; }
+.chip-body.lazy { color: var(--muted); font-style: italic; }
+.chip-body.lazy:empty::before { content: 'loading…'; }
 .hit > summary, .hit.say, .hit .row { box-shadow: inset 2px 0 0 var(--amber); background: var(--surface2); }
 /* Phone and touch overrides: last, so they win over the base rules above. */
 /* A phone's top bar fits on one row only without the tag and with tighter margins. */
@@ -626,19 +628,39 @@ JS = """
   // back. Esc closes the box and keeps the search for n/p; a second Esc ends it.
   // Matching uses textContent, so folded chips count; matched chips open on arrival.
   var find = document.getElementById('find'), fq = document.getElementById('fq'), fc = document.getElementById('fc');
-  var texts = null, query = '', hits = [];
+  var texts = null, query = '', hits = [], lazyHits = {}, lazyTimer = null;
+  function count(){ fc.textContent = query ? hits.length + ' slide' + (hits.length === 1 ? '' : 's') : ''; }
   function search(q){
     query = q.toLowerCase();
     if (!texts) texts = slides.map(function (s){ return s.textContent.toLowerCase(); });
-    hits = [];
+    hits = []; lazyHits = {};
     if (query) texts.forEach(function (t, i){ if (t.indexOf(query) >= 0) hits.push(i); });
-    fc.textContent = query ? hits.length + ' slide' + (hits.length === 1 ? '' : 's') : '';
+    count();
+    // In --live, large chip bodies stay on the server until opened (see _lazy), so
+    // the server answers for those; their slides join the hits when it does.
+    clearTimeout(lazyTimer);
+    if (!query || !document.querySelector('.chip-body.lazy')) return;
+    var asked = query;
+    lazyTimer = setTimeout(function (){
+      fetch('find' + location.search + '&q=' + encodeURIComponent(asked)).then(function (r){ return r.json(); }).then(function (d){
+        if (asked !== query) return;
+        (d.keys || []).forEach(function (k){ lazyHits[k] = true; });
+        slides.forEach(function (s, i){
+          if (hits.indexOf(i) >= 0) return;
+          var ls = s.querySelectorAll('.chip-body.lazy');
+          for (var j = 0; j < ls.length; j++) if (lazyHits[ls[j].dataset.body]) { hits.push(i); break; }
+        });
+        hits.sort(function (a, b){ return a - b; });
+        count();
+      }).catch(function (){});
+    }, 150);
   }
+  function lazyMatch(el){ var l = el.querySelector && el.querySelector('.chip-body.lazy'); return !!(l && lazyHits[l.dataset.body]); }
   function mark(i){
     document.querySelectorAll('.hit').forEach(function (x){ x.classList.remove('hit'); });
     var first = null;
     slides[i].querySelectorAll('.chip, .say').forEach(function (el){
-      if (el.textContent.toLowerCase().indexOf(query) < 0) return;
+      if (el.textContent.toLowerCase().indexOf(query) < 0 && !lazyMatch(el)) return;
       el.classList.add('hit');
       // Any chip, not only one with a body: a flat chip's text is its argument,
       // which a dense strip hides or clips.
@@ -668,6 +690,24 @@ JS = """
     else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
     e.stopPropagation();
   });
+
+  // A chip body the server kept back (see _lazy) loads when its chip opens. toggle
+  // doesn't bubble, so this listens in the capture phase.
+  function fillBody(d){
+    var l = d.querySelector(':scope > .chip-body.lazy');
+    if (!l || l.dataset.loading) return;
+    l.dataset.loading = '1';
+    fetch('body/' + l.dataset.body + location.search).then(function (r){
+      if (!r.ok) throw new Error(r.status); return r.text();
+    }).then(function (h){
+      l.outerHTML = h;
+      // The find cache holds the page's text from before the body arrived.
+      texts = null; if (query) search(query);
+    }, function (){ delete l.dataset.loading; l.textContent = "couldn't load this; close and reopen to retry"; });
+  }
+  document.addEventListener('toggle', function (e){ if (e.target.open) fillBody(e.target); }, true);
+  document.querySelectorAll('details[open]').forEach(fillBody);
+  window.reelFill = fillBody;
 
   document.addEventListener('click', function (e){
     var b = e.target.closest && e.target.closest('.copy');
@@ -783,7 +823,7 @@ LIVE_JS = """
   function swap(i, html){
     var t = document.createElement('template'); t.innerHTML = html.trim();
     var el = t.content.firstElementChild, old = reel.children[i];
-    if (!old) { reel.appendChild(el); return; }
+    if (!old) { reel.appendChild(el); el.querySelectorAll('details[open]').forEach(window.reelFill); return; }
     // Keep what the reader opened and how far they scrolled in a slide that grew.
     var was = Array.prototype.map.call(old.querySelectorAll('details'), function (d){ return d.open; });
     el.querySelectorAll('details').forEach(function (d, j){ if (was[j] !== undefined) d.open = was[j]; });
@@ -792,6 +832,7 @@ LIVE_JS = """
     var top = old.scrollTop;
     reel.replaceChild(el, old);
     el.scrollTop = top;
+    el.querySelectorAll('details[open]').forEach(window.reelFill);
   }
   es.onmessage = function (e){
     var d = JSON.parse(e.data), nav = window.reelNav;
@@ -887,7 +928,23 @@ def _fmt_ts(iso) -> str:
 CONTEXT_CLIP = 60_000
 
 
-def _context_html(el, open_by_default: bool, slide_no: int = 0) -> str:
+# In --live, a chip body bigger than this stays on the server until the chip is opened.
+# Measured on two real decks (2026-11-29): bodies were 70-80% of the page, and those
+# over 2 KB (about a quarter of the chips) held 40-60% of it. Small bodies stay
+# inline, so most chips still open instantly.
+LAZY_MIN = 2048
+
+
+def _lazy(body_html: str, lazy) -> str:
+    """The body, or a placeholder the page fills on open. `lazy(html)` stores the body
+    and returns its key; without it (a static deck) every body is inline."""
+    if lazy is None or len(body_html) <= LAZY_MIN:
+        return body_html
+    # Empty: "loading…" is drawn by CSS, so find doesn't match it.
+    return f'<div class="chip-body lazy" data-body="{lazy(body_html)}"></div>'
+
+
+def _context_html(el, open_by_default: bool, slide_no: int = 0, lazy=None) -> str:
     metaparts = []
     if el.get("count", 1) > 1:
         metaparts.append(f"{el['count']}×")
@@ -907,7 +964,9 @@ def _context_html(el, open_by_default: bool, slide_no: int = 0) -> str:
     return (
         f'<details class="chip ctx"{" open" if open_by_default else ""}>'
         f'<summary><span class="tri"></span>{head}</summary>'
-        f'<div class="chip-body">{_esc(body)}</div></details>'
+        # A chip rendered open (firehose) would fetch at once: keep its body inline.
+        + _lazy(f'<div class="chip-body">{_esc(body)}</div>', None if open_by_default else lazy)
+        + "</details>"
     )
 
 
@@ -961,9 +1020,9 @@ def _shots_html(el, img) -> str:
     return f'<div class="shots">{"".join(out)}</div>'
 
 
-def _chip_html(el, open_by_default: bool, slide_no: int = 0, img=None) -> str:
+def _chip_html(el, open_by_default: bool, slide_no: int = 0, img=None, lazy=None) -> str:
     if el["type"] == "context":
-        return _context_html(el, open_by_default, slide_no)
+        return _context_html(el, open_by_default, slide_no, lazy)
     if el["type"] == "thinking":
         label, arg, stat, count, err = "think", "reasoning", None, 1, False
         body = el.get("text") or ""
@@ -992,12 +1051,13 @@ def _chip_html(el, open_by_default: bool, slide_no: int = 0, img=None) -> str:
         f'<summary><span class="tri"></span>'
         f'<span class="ck {ck_cls}">{_esc(label)}</span>'
         f'<span class="arg">{_esc(arg)}</span>{meta_html}</summary>'
-        + (
+        + _lazy(
             _subagent_body(el["subagent"], el.get("result"))
             if el.get("subagent")
             else _term_body(command, body, err, el.get("result"))
             if command
-            else f'<div class="chip-body">{_esc(body)}</div>'
+            else f'<div class="chip-body">{_esc(body)}</div>',
+            None if open_by_default else lazy,  # as in _context_html
         )
         + _shots_html(el, img)
         + "</details>"
@@ -1036,7 +1096,7 @@ def _user_body(text: str) -> str:
     return "".join(out)
 
 
-def _slide_html(slide, total_beats, open_chips: bool, img=None) -> str:
+def _slide_html(slide, total_beats, open_chips: bool, img=None, lazy=None) -> str:
     beatno = slide["index"] + 1
     when = _fmt_ts(slide["ts_range"][0])
     parts = [
@@ -1055,7 +1115,7 @@ def _slide_html(slide, total_beats, open_chips: bool, img=None) -> str:
 
     for el in slide["elements"]:
         if el["type"] in ("tool", "thinking", "context"):
-            chip_buf.append(_chip_html(el, open_chips, beatno, img))
+            chip_buf.append(_chip_html(el, open_chips, beatno, img, lazy))
             continue
         flush_chips()
         who = "you" if el["type"] == "user" else "claude"
@@ -1217,10 +1277,11 @@ def _agenda_html(deck, credits_slide: int | None = None) -> str:
     )
 
 
-def render_parts(deck: dict, img=None) -> tuple[list, str]:
+def render_parts(deck: dict, img=None, lazy=None) -> tuple[list, str]:
     """(every slide's HTML, the topbar's session line). The live server diffs these
     between builds and sends only the slides that changed. `img(tool_use_id, n)` is
-    the URL of a tool result's image; without it images stay labels."""
+    the URL of a tool result's image; without it images stay labels. `lazy(html)`
+    keeps a large chip body back (see _lazy)."""
     meta = deck["meta"]
     total = len(deck["slides"])
     open_chips = deck.get("density") == "firehose"
@@ -1231,7 +1292,7 @@ def render_parts(deck: dict, img=None) -> tuple[list, str]:
         )
 
     body = (
-        [_slide_html(s, total, open_chips, img) for s in deck["slides"]]
+        [_slide_html(s, total, open_chips, img, lazy) for s in deck["slides"]]
         if deck.get("density") != "tldr"
         else []
     )
@@ -1271,13 +1332,15 @@ def render(
     live_send: str | None = None,
     reply_note: str | None = None,
     img=None,
+    lazy=None,
 ) -> str:
     """The whole deck. With `live_events` (the live server's stream URL, relative to
     the page), the page subscribes to it and applies the slides it sends. With
     `live_send` too, a reply bar posts there; `reply_note` says why there is none.
-    `img` makes image URLs, as in render_parts."""
+    `img` makes image URLs and `lazy` keeps large chip bodies back, as in
+    render_parts."""
     meta = deck["meta"]
-    slides_html, session_meta = render_parts(deck, img)
+    slides_html, session_meta = render_parts(deck, img, lazy)
     counter_total = len(slides_html) - 1  # excludes the agenda
     live = live_events is not None
     badge = (

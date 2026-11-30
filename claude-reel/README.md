@@ -71,6 +71,12 @@ chip also shows the image as a thumbnail that opens full size. The server reads 
 from the transcript when a chip is opened, not before, behind the same token, and serves
 only PNG, JPEG, GIF and WebP.
 
+**Large chips.** In `--live`, a chip body over 2 KB stays on the server until the chip
+is opened; smaller ones are in the page as before. Most of a deck's weight is folded
+chip bodies, so this keeps the page small enough to open quickly on a phone. `/` still
+finds text in bodies the page hasn't loaded: the server answers for those. A written deck
+keeps every body inline.
+
 **On the tailnet.** `--live --tailscale` also serves the deck at
 `https://<this machine's tailnet name>:<port>/?t=…`, for a phone or another machine. It
 maps the port with `tailscale serve` (tailnet only, never Funnel) and removes the mapping
