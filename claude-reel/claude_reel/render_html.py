@@ -49,6 +49,19 @@ body {
 .tools { display: flex; align-items: center; white-space: nowrap; }
 .theme { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; margin-right: 12px; cursor: pointer; }
 .theme:hover { color: var(--amber); }
+.tmenu { position: fixed; z-index: 8; top: calc(52px + env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); display: none; width: 230px; max-height: 75vh; max-height: 75dvh; overflow-y: auto; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px var(--shadow); font-family: var(--mono); font-size: 0.76rem; }
+.tmenu.on { display: block; }
+.tseg { display: flex; gap: 2px; padding: 2px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 7px; }
+.tseg button { flex: 1; padding: 7px 0; font: inherit; color: var(--muted); background: none; border: 0; border-radius: 5px; cursor: pointer; }
+.tseg button.on { color: var(--ink); background: var(--surface2); }
+.tside { padding: 8px 6px 3px; font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.trow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 6px; font: inherit; color: var(--ink-soft); text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.trow:hover { background: var(--surface2); }
+.trow.on { color: var(--ink); background: var(--surface2); box-shadow: inset 2px 0 0 var(--amber); }
+.tsw { position: relative; flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; border: 2px solid; box-sizing: border-box; }
+.tsw i { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; }
+.tname { flex: 1; }
+.tmark { font-size: 0.64rem; color: var(--muted); }
 .counter { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .counter b { color: var(--amber); }
 .reel {
@@ -485,11 +498,11 @@ THEME_HEAD_JS = """
 })();
 """.replace("__THEMES__", json.dumps(THEMES))
 
-# `t` (or a click on the top bar's button) steps the slot: auto, light, dark, pick.
-# Shift+T (or Shift+click) steps the palette in the slot showing, among its side's
-# palettes, or all of them for pick; in auto that is the OS's side, so it is never a
-# no-op. The button names both, e.g. "auto · dracula". Its own listener, so it stays
-# out of the deck's key handler.
+# `t` steps the slot: auto, light, dark, pick. Shift+T steps the palette in the slot
+# showing, among its side's palettes, or all of them for pick; in auto that is the OS's
+# side, so it is never a no-op. The button names both, e.g. "auto · dracula", and a
+# click opens a menu of slots and palettes, the way to choose without a keyboard (a
+# phone has no Shift). Its own listener, so it stays out of the deck's key handler.
 THEME_JS = """
 (function () {
   var R = window.reelTheme, btn = document.getElementById('theme'), SLOTS = ['auto', 'light', 'dark', 'pick'];
@@ -506,18 +519,66 @@ THEME_JS = """
     var sd = R.side(s), pool = sd === 'pick' ? R.ALL : R.T[sd];
     s[sd] = pool[(pool.indexOf(s[sd]) + 1) % pool.length]; commit();
   }
-  btn.addEventListener('click', function (e){ if (e.shiftKey) nextTheme(); else nextSlot(); });
-  if (R.mq && R.mq.addEventListener) R.mq.addEventListener('change', function (){ if (s.slot === 'auto') commit(); });
+  // The menu: the four slots, then every palette with a swatch of its page, accent and
+  // text. Choosing a palette puts it in the slot showing; from light or dark, one from
+  // the other side moves to that slot, and in auto it fills its own side's slot.
+  var menu = document.getElementById('tmenu'), SW = __SWATCHES__;
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  function build(){
+    menu.textContent = '';
+    var seg = el('div', 'tseg');
+    SLOTS.forEach(function (sl){
+      var b = el('button', sl === s.slot ? 'on' : '', sl);
+      b.addEventListener('click', function (){ s.slot = sl; commit(); build(); });
+      seg.appendChild(b);
+    });
+    menu.appendChild(seg);
+    var shown = s[R.side(s)];
+    ['light', 'dark'].forEach(function (side){
+      menu.appendChild(el('div', 'tside', side));
+      R.T[side].forEach(function (n){
+        var row = el('button', 'trow' + (n === shown ? ' on' : '')), sw = el('span', 'tsw');
+        sw.style.background = SW[n][0]; sw.style.borderColor = SW[n][2];
+        var dot = el('i'); dot.style.background = SW[n][1]; sw.appendChild(dot);
+        row.append(sw, el('span', 'tname', LABELS[n] || n));
+        // In auto, which palette each side would show.
+        if (s.slot === 'auto' && s[side] === n) row.appendChild(el('span', 'tmark', 'auto ' + side));
+        row.addEventListener('click', function (){
+          if (s.slot === 'pick') s.pick = n;
+          else { s[side] = n; if (s.slot !== 'auto') s.slot = side; }
+          commit(); build();
+        });
+        menu.appendChild(row);
+      });
+    });
+  }
+  function openMenu(){ build(); menu.classList.add('on'); btn.setAttribute('aria-expanded', 'true'); }
+  function closeMenu(){ menu.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+  btn.addEventListener('click', function (){ if (menu.classList.contains('on')) closeMenu(); else openMenu(); });
+  // pointerdown, not click: iOS Safari fires no click for a tap on plain text. And a
+  // containment check rather than stopPropagation, so other click handlers (the ?
+  // hints' dismiss) still see clicks on the button and the menu.
+  document.addEventListener('pointerdown', function (e){
+    if (menu.classList.contains('on') && !menu.contains(e.target) && !btn.contains(e.target)) closeMenu();
+  });
+  // Capture, so Esc closes the menu without also reaching the deck (which ends a find).
+  document.addEventListener('keydown', function (e){
+    if (e.key === 'Escape' && menu.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); closeMenu(); }
+  }, true);
+  if (R.mq && R.mq.addEventListener) R.mq.addEventListener('change', function (){ if (s.slot === 'auto') { commit(); if (menu.classList.contains('on')) build(); } });
   document.addEventListener('keydown', function (e){
     if ((e.key !== 't' && e.key !== 'T') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input, textarea, #reply')) return;
     e.preventDefault();
     // T needs Shift, as G and C do: with Caps Lock on, a plain t arrives as T.
     if (e.key === 'T' && e.shiftKey) nextTheme(); else nextSlot();
+    if (menu.classList.contains('on')) build();
   });
   paint();
 })();
-""".replace("__LABELS__", json.dumps(THEME_LABELS))
+""".replace("__LABELS__", json.dumps(THEME_LABELS)).replace(
+    "__SWATCHES__", json.dumps({n: [p["bg"], p["amber"], p["ink"]] for n, p in PALETTES.items()})
+)
 
 # "?" (or the rail's ? button) shows each control's keys beside it and a card of the
 # keys that have no control, then fades them. Any other key or click dismisses early,
@@ -1367,7 +1428,7 @@ def render(
   <div class="topbar">
     <div class="brand"><span class="disc">◉</span><span class="name">claude<b>·</b>reel</span><span class="tag">recap</span>{badge}</div>
     <div class="session" id="sess">{session_meta}</div>
-    <div class="tools"><button class="theme" id="theme" data-keys="t · T" title="Theme slot: auto, light, dark, pick (t); the theme in it (Shift+T or Shift+click)">auto</button><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
+    <div class="tools"><button class="theme" id="theme" data-keys="t · T" title="Theme: choose a slot and a palette (t steps the slot, Shift+T the palette)" aria-haspopup="true" aria-expanded="false">auto</button><div class="tmenu" id="tmenu" role="menu"></div><span class="counter"><b id="cur">00</b> / <span id="tot">{counter_total:02d}</span></span></div>
   </div>
   <div class="reel" id="reel">
     {"".join(slides_html)}
