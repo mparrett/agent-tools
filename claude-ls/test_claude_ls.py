@@ -1298,14 +1298,17 @@ def test_claude_reel_wrapper_list_matches_the_canonical_one():
     """claude-reel keeps a hand-synced copy of the wrapper vocabulary because it is
     stdlib-only and can't import this module. This is what keeps the two true.
 
-    Loaded by path so the assertion costs nothing: claude-reel has no dependencies.
+    Imported from its source tree so the assertion costs nothing: claude-reel has
+    no dependencies. As a package, not by file path: extract.py has relative imports.
     """
-    reel_path = Path(__file__).parent.parent / "claude-reel" / "claude_reel" / "extract.py"
-    if not reel_path.exists():
+    reel_root = Path(__file__).parent.parent / "claude-reel"
+    if not (reel_root / "claude_reel" / "extract.py").exists():
         pytest.skip("claude-reel not present")
-    spec = importlib.util.spec_from_file_location("reel_extract", reel_path)
-    reel = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(reel)
+    sys.path.insert(0, str(reel_root))
+    try:
+        reel = importlib.import_module("claude_reel.extract")
+    finally:
+        sys.path.remove(str(reel_root))
 
     reel_tags = {p.lstrip("<") for p in reel._INJECTED_PREFIXES if p.startswith("<")}
     missing = cl._WRAPPER_TAGS - reel_tags

@@ -306,9 +306,6 @@ def test_last_activity_survives_a_tail_read_that_starts_mid_character(fake, monk
         (b'\xa9"}', None),
         (b'{"timestamp": "2026-11-20T10:00:00"}', datetime(2026, 11, 20, 10, tzinfo=timezone.utc)),
         (b'{"timestamp": "2026-11-20T10:00:00Z"}', datetime(2026, 11, 20, 10, tzinfo=timezone.utc)),
-        # An archived-transcript stub's marker and note carry the archive time.
-        (b'{"timestamp": "2026-11-20T10:00:00Z", "transcriptArchive": {}}', None),
-        (b'{"timestamp": "2026-11-20T10:00:00Z", "type": "user", "isMeta": true}', None),
     ],
 )
 def test_entry_time_skips_what_is_not_a_usable_timestamp(line, expected):

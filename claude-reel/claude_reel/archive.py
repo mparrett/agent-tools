@@ -122,8 +122,8 @@ def iter_text_lines(path: Path):
                 note = json.loads(line)
             except ValueError:
                 note = None
-            # The note after the marker is stamped with the archive time and isn't
-            # part of the conversation.
+            # The note after the marker exists only in the stub; it isn't part of
+            # the conversation.
             if not (
                 isinstance(note, dict) and note.get("type") == "user" and note.get("isMeta") is True
             ):

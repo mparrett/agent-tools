@@ -1316,10 +1316,9 @@ class _TranscriptLines:
             if arch is not None:
                 yield from arch
                 # The archive already holds everything up to the marker. The
-                # marker and the isMeta note after it exist only in the stub and
-                # are stamped with the archive time, so they're dropped: what
-                # comes out is the original plus whatever was appended since,
-                # and dates, durations and counts match the pre-archive file.
+                # marker and the isMeta note after it exist only in the stub, so
+                # they're dropped: what comes out is the original plus whatever
+                # was appended since, and counts match the pre-archive file.
                 for line in stub:
                     if _STUB_KEY in line and _line_is_marker(line):
                         break
@@ -1553,10 +1552,7 @@ def _scan_message_times(
                     obj = json.loads(raw)
                 except ValueError:  # JSONDecodeError, plus UnicodeDecodeError on junk
                     continue
-                # isMeta records are harness notes, not turns. One matters here: a
-                # transcript stub's archive note is stamped with the archive time,
-                # and counting it would date every archived session to that day.
-                if isinstance(obj, dict) and _is_message_record(obj) and not obj.get("isMeta"):
+                if isinstance(obj, dict) and _is_message_record(obj):
                     ts = _parse_ts(obj.get("timestamp", ""))
                     if ts:
                         found = ts.timestamp()
@@ -1577,34 +1573,12 @@ def _scan_last_message_time(path_str: str, offset: int) -> Optional[float]:
 @functools.lru_cache(maxsize=4096)
 def _cached_last_message_time(path_str: str, _mtime: float, size: int) -> Optional[float]:
     # Keyed on mtime and size as well as path: a live transcript grows under us.
-    info = transcript_archive_info(path_str)
-    if info is not None:
-        return _stub_last_message_time(path_str, info, size)
     if size <= _TAIL_SCAN_BYTES:
         return _scan_last_message_time(path_str, 0)
     latest = _scan_last_message_time(path_str, size - _TAIL_SCAN_BYTES)
     # A tail of nothing but sidecar lines is unlikely but possible; pay for the
     # whole read rather than fall back to the mtime this key exists to distrust.
     return latest if latest is not None else _scan_last_message_time(path_str, 0)
-
-
-def _stub_last_message_time(path_str: str, info: Dict, size: int) -> Optional[float]:
-    """A stub holds the original's first prompt and nothing after it, so a tail
-    scan would date the session to its first turn. A turn appended after a
-    resume wins; otherwise the archiver's `lastMessageAt`, else `origMtime` (the
-    original file's mtime, which can run a little past its last turn)."""
-    # On an unresumed stub this finds only the head's first prompt, which the
-    # recorded end always beats.
-    resumed = _scan_last_message_time(path_str, max(0, size - _TAIL_SCAN_BYTES))
-    recorded = _parse_ts(info.get("lastMessageAt") or "")
-    orig = info.get("origMtime")
-    if recorded:
-        end: Optional[float] = recorded.timestamp()
-    elif isinstance(orig, (int, float)):
-        end = float(orig)
-    else:
-        end = None
-    return max(t for t in (resumed, end) if t is not None) if (resumed or end) else None
 
 
 @functools.lru_cache(maxsize=4096)

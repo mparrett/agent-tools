@@ -86,6 +86,9 @@ def _archive(archive_dir: Path, name: str = f"{SID}.jsonl.zst", content: str = O
     return path
 
 
+LAST_MESSAGE_AT = "2026-01-02T10:00:05Z"
+
+
 def _stub(
     projects: Path, archive_path: Path, tail: str = "", content: str = ORIGINAL, **extra
 ) -> Path:
@@ -97,21 +100,25 @@ def _stub(
         "origMtime": datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp(),
         "archivedAt": "2026-03-01T00:00:00Z",
         "archivedBytes": 100,
+        "firstMessageAt": "2026-01-01T10:00:00Z",
+        "lastMessageAt": LAST_MESSAGE_AT,
         **extra,
     }
+    # The archiver stamps the marker and its note with the original's last
+    # message time, so a stub dates like the transcript it replaced.
     body = (
         _user("first prompt", "2026-01-01T10:00:00Z")
         + _rec(
             type="system",
             subtype="informational",
             isMeta=False,
-            timestamp="2026-03-01T00:00:00Z",
+            timestamp=LAST_MESSAGE_AT,
             content="Transcript archived",
             transcriptArchive=info,
         )
         + _user(
             "<system-reminder>history archived</system-reminder>",
-            "2026-03-01T00:00:00Z",
+            LAST_MESSAGE_AT,
             isMeta=True,
         )
         + _rec(type="custom-title", customTitle="demo title", sessionId=SID)
@@ -217,29 +224,13 @@ def test_plain_zst_transcript_reads(store):
     assert _texts(cl.load_raw_entries(str(path)))[0] == "first prompt"
 
 
-def test_stub_active_time_is_original_last_message(store):
-    projects, archive = store
-    stub = _stub(projects, _archive(archive), lastMessageAt="2026-01-02T10:00:05Z")
-    want = datetime(2026, 1, 2, 10, 0, 5, tzinfo=timezone.utc).timestamp()
-    assert cl.last_message_time(stub) == want
-
-
-def test_stub_active_time_falls_back_to_orig_mtime(store):
+def test_stub_dates_like_its_original_and_resumes_later(store):
     projects, archive = store
     stub = _stub(projects, _archive(archive))
-    # Not the archive note's time, and not the head's first prompt.
-    assert cl.last_message_time(stub) == datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp()
-
-
-def test_resumed_stub_active_time_is_the_new_turn(store):
-    projects, archive = store
-    stub = _stub(
-        projects,
-        _archive(archive),
-        tail=_user("back again", "2026-04-01T00:00:00Z"),
-        lastMessageAt="2026-01-02T10:00:05Z",
-    )
-    assert cl.last_message_time(stub) == datetime(2026, 4, 1, tzinfo=timezone.utc).timestamp()
+    want = datetime(2026, 1, 2, 10, 0, 5, tzinfo=timezone.utc).timestamp()
+    assert cl.last_message_time(stub) == want
+    resumed = _stub(projects, _archive(archive), tail=_user("back", "2026-04-01T00:00:00Z"))
+    assert cl.last_message_time(resumed) == datetime(2026, 4, 1, tzinfo=timezone.utc).timestamp()
 
 
 def test_preview_counts_archived_turns(store):

@@ -115,12 +115,7 @@ def entry_time(line):
     may be undecodable as well as unparseable; both just mean "not an entry".
     """
     try:
-        obj = json.loads(line)
-        ts = obj.get("timestamp")
-        # A transcript archiver's stub marker and isMeta note are stamped when
-        # the archive was made, which is not the session doing anything.
-        if "transcriptArchive" in obj or obj.get("isMeta") is True:
-            return None
+        ts = json.loads(line).get("timestamp")
     except (ValueError, AttributeError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
         return None
     if not isinstance(ts, str):
