@@ -69,10 +69,12 @@ recorded sha256. That hashes whole archives, which is why the lookup is cached
 per (path, mtime, size).
 
 Content search hands `rg` each project's archive folder with `--search-zip` and
-maps a hit back to its stub. With `-l`, rg stops reading an archive at the first
-match and the decompressor reports a broken pipe. That is a hit, not an error;
-`_settle_archive_errors` drops it, and turns any other archive-only failure
-(no `zstd` binary) into a warning rather than a failed search.
+maps a hit back to its stub. Archives get their own pass with `-c`, not the
+store's `-l`: with `-l`, rg stops reading at the first match, the zstd process
+feeding it dies of a broken pipe, and across several files rg drops most of
+those hits while warning that they "could not be searched". `-c` reads each
+stream to the end. `_settle_archive_errors` still turns any archive-only failure
+(no `zstd` binary, a corrupt file) into a warning rather than a failed search.
 
 Directories: `CLAUDE_PROJECTS_DIR`, then `$CLAUDE_CONFIG_DIR/projects`, then
 `~/.claude/projects`, with `--base-dir` above all three. The archive dir follows

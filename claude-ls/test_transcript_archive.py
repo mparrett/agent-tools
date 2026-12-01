@@ -341,6 +341,35 @@ def test_search_skips_archives_whose_transcript_is_gone(store):
     assert cl.search_session_content(str(projects), "kumquats") == []
 
 
+@pytest.mark.skipif(
+    shutil.which("rg") is None or shutil.which("zstd") is None,
+    reason="needs ripgrep and the zstd CLI",
+)
+def test_search_finds_every_archive_that_matches_early(store, capsys):
+    # With -l, rg stopped reading each archive at its first match; zstd died of
+    # a broken pipe, and across several files rg dropped most of them from its
+    # hits. It takes a few MB of incompressible text after the match to show.
+    import random
+
+    projects, archive = store
+    rng = random.Random(7)
+    filler = "".join(
+        _assistant("".join(rng.choice("abcdefghij ") for _ in range(400)), "2026-01-02T11:00:00Z")
+        for _ in range(5000)
+    )
+    blob = _compress((ORIGINAL + filler).encode())
+    stubs = []
+    for k in range(8):
+        sid = f"{k:08d}-0000-0000-0000-000000000000"
+        path = archive / KEY / f"{sid}.jsonl.zst"
+        path.write_bytes(blob)
+        stub = _stub(projects, path)
+        stubs.append(stub.rename(stub.with_name(f"{sid}.jsonl")))
+    results = cl.search_session_content(str(projects), "kumquats")
+    assert sorted(sess for _, sess, _ in results) == sorted(stubs)
+    assert "could not be searched" not in capsys.readouterr().err
+
+
 _PIPE = "rg: /a/k/s.jsonl.zst: \n----\nzstd: error 70 : Write error : cannot write block : Broken pipe\n----\n"
 
 

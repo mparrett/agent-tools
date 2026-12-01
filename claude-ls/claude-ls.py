@@ -3173,8 +3173,6 @@ def search_session_content(
     archive_targets = [
         str(archive_root / p.name) for p in projects if (archive_root / p.name).is_dir()
     ]
-    zip_flag = ["--search-zip"] if archive_targets else []
-    targets += archive_targets
     # -F: the query is literal text, as get_session_matches and the highlighter
     # treat it. Without it rg read it as a regex, so `[5 0 0` died as an
     # unclosed character class and `a.c` pre-matched sessions the literal pass
@@ -3185,29 +3183,60 @@ def search_session_content(
     # ensure_ascii=False: the transcripts store non-ASCII text raw.
     forms = dict.fromkeys([query, json.dumps(query, ensure_ascii=False)[1:-1]])
     patterns = [arg for form in forms for arg in ("-e", form)]
-    cmd = ["rg", "-l", "-F", *ignore_flags, *zip_flag, *case_flag, *patterns, "--"] + targets
+    flags = ["-F", *ignore_flags, *case_flag, *patterns, "--"]
+    # Archives get their own pass with -c, not -l. With -l, rg stops reading a
+    # file at its first match; the zstd process feeding it then dies of a broken
+    # pipe, and rg reports that as an error *and drops the file from its list*,
+    # so archived hits went missing behind a "could not be searched" warning.
+    # -c reads each stream to its end. It costs a full decompression of the
+    # archives that match, which -l never saved for the ones that don't.
+    runs = [("store", ["rg", "-l", *flags, *targets])]
+    if archive_targets:
+        runs.append(("archive", ["rg", "-c", "--search-zip", *flags, *archive_targets]))
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    except subprocess.TimeoutExpired:
-        print(f"warning: content search timed out after 30s for '{query}'", file=sys.stderr)
-        return []
+        procs = [
+            (name, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            for name, cmd in runs
+        ]
     except OSError as e:
         # Spawn failed outright (argv too long, fork failure). A traceback here
         # would be the only unhandled path in an otherwise carefully degraded
         # function.
         print(f"error: could not run ripgrep: {e}", file=sys.stderr)
         sys.exit(2)
-    matching_files = result.stdout.strip().split("\n") if result.stdout.strip() else []
-    returncode = result.returncode
-    if returncode >= 2 and archive_targets:
-        returncode = _settle_archive_errors(result.stderr, returncode, bool(matching_files))
+    outputs = {}
+    deadline = time.monotonic() + 30
+    try:
+        for name, proc in procs:
+            out, err = proc.communicate(timeout=max(0.1, deadline - time.monotonic()))
+            outputs[name] = (out, err, proc.returncode)
+    except subprocess.TimeoutExpired:
+        for _, proc in procs:
+            proc.kill()
+            proc.communicate()
+        print(f"warning: content search timed out after 30s for '{query}'", file=sys.stderr)
+        return []
+    out, stderr, returncode = outputs["store"]
+    matching_files = out.strip().split("\n") if out.strip() else []
+    if "archive" in outputs:
+        a_out, a_err, a_code = outputs["archive"]
+        # `path:count`; the path may itself contain a colon, the count can't.
+        archive_hits = [ln.rsplit(":", 1)[0] for ln in a_out.splitlines() if ln.strip()]
+        if a_code >= 2:
+            a_code = _settle_archive_errors(a_err, a_code, bool(archive_hits))
+        if a_code >= 2:
+            # A failure outside .zst files: the same treatment as the store's.
+            stderr, returncode = (stderr + a_err).strip(), 2
+        matching_files += archive_hits
+        if returncode == 1 and archive_hits:
+            returncode = 0
     # Exit 0 = matches, 1 = no matches (normal). >=2 is a real error (bad pattern,
     # IO failure). With no usable output that's a *failed* search, not an empty
     # one — exit nonzero so it can't masquerade as "No sessions found" (and so
     # callers/scripts can tell the two apart). With partial output (e.g. one
     # unreadable file mid-scan), keep the results but warn.
     if returncode >= 2:
-        detail = result.stderr.strip() or f"ripgrep exited with status {result.returncode}"
+        detail = stderr.strip() or f"ripgrep exited with status {returncode}"
         if not matching_files:
             print(f"error: content search failed:\n{detail}", file=sys.stderr)
             sys.exit(2)
@@ -3269,8 +3298,9 @@ _RG_ERROR_RE = re.compile(r"^rg: ([^\n]+?\.zst|[^\n]+?): (.*?)(?=^rg: |\Z)", re.
 def _settle_archive_errors(stderr: str, returncode: int, have_matches: bool) -> int:
     """ripgrep's exit status once errors from searching archives are accounted for.
 
-    With `-l`, rg stops reading a file at its first match, and the decompressor
-    feeding it then reports a broken pipe; that is a hit, not an error. Any
+    Archives are searched with -c, which reads every stream to its end, so a
+    broken pipe from the decompressor shouldn't occur; if one does, it means rg
+    stopped early, not that the archive is unreadable. Any
     other failure confined to `.zst` archives (no zstd binary, a corrupt file)
     costs only archived content, so it's a warning rather than a failed search.
     An error on anything else keeps the status as it was."""
