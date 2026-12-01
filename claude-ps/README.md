@@ -66,7 +66,11 @@ any non-orphaned process running the **same session** (resumed elsewhere) or the
 **same shell command in the same cwd** (restarted elsewhere). Those are hints that
 the orphan has been replaced, not proof: a command match says the work is being
 done again, not that the orphan has nothing else in flight. `--json` carries the
-same facts under `orphan_detail`, and `--tree` shows the orphan's process tree.
+same facts under `orphan_detail`, and `--tree` shows the orphan's process tree. On a
+terminal (or with `--color`) each process is labelled by its role: `bg host` and
+`bg session` in magenta, `session` in cyan with its name and resumed session id,
+`tool shell` with the command it runs, `lsp`, `sleep`. The unlabelled bold line
+is the real work. Piped without `--color`, it is pstree's output verbatim.
 
 ## Held shells
 

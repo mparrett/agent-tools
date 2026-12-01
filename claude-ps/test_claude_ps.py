@@ -621,7 +621,7 @@ def test_bare_tree_shows_only_orphans(monkeypatch):
     monkeypatch.setattr(cp, "collect_procs", lambda *a, **k: [dict(p) for p in procs])
     monkeypatch.setattr(cp, "get_tmux_tty_map", lambda: pytest.fail("tmux queried"))
     monkeypatch.setattr(cp, "memory_by_pid", lambda: pytest.fail("memory scanned"))
-    monkeypatch.setattr(cp, "render_trees", lambda pids: shown.extend(pids) or 0)
+    monkeypatch.setattr(cp, "render_trees", lambda pids, color=False: shown.extend(pids) or 0)
     with pytest.raises(SystemExit):
         cp.main(["--tree"])
     assert shown == ["10"]
@@ -1181,3 +1181,91 @@ def test_idle_minutes_read_a_naive_timestamp_as_utc(tmp_path):
     record = json.dumps({"type": "user", "timestamp": ts.isoformat()})
     (tmp_path / "a" / "s1.jsonl").write_text(record + "\n")
     assert cp.transcript_idle_minutes("s1", tmp_path) == 45
+
+
+_TREE = """\
+-+= 00001 root /sbin/launchd
+ \\-+= 12409 x claude bg-pty-host --bg-pty-host /tmp/x.pty.sock 200 50 -- /Users/x/.local/share/claude/versions/2.1.330 --bg-spare /tmp/x
+   \\-+= 12414 x claude bg-spare --bg-spare /tmp/x.claim.sock
+     \\-+= 02555 x /bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && eval 'just test' < /dev/null
+       \\-+- 02557 x just test
+         \\--- 09997 x sleep 180
+     |-+- 23572 x (bash)
+     \\--- 82500 x node /opt/homebrew/bin/pyright-langserver --stdio
+"""
+
+
+def test_tree_lines_are_labelled_by_role():
+    plain = cp.styled_tree(_TREE, me="x").plain.splitlines()
+    assert plain[0] == "-+= 00001 root launchd"
+    assert plain[1] == " \\-+= 12409 bg host v2.1.330"
+    assert plain[2] == "   \\-+= 12414 bg session"
+    assert plain[3] == "     \\-+= 02555 tool shell just test"
+    # The real work carries no label, so it is the line that stands out.
+    assert plain[4] == "       \\-+- 02557 just test"
+    assert plain[5] == "         \\--- 09997 sleep 180"
+    assert plain[6] == "     |-+- 23572 exited? (bash)"
+    assert plain[7] == "     \\--- 82500 lsp node /opt/homebrew/bin/pyright-langserver --stdio"
+
+
+def test_tree_labels_a_foreground_session_by_name_and_resume():
+    label, _style, detail = cp.tree_role(
+        "/Users/x/.local/share/claude/versions/2.1.332 --resume "
+        "/Users/x/.claude/projects/-x/1efd3eba-191e-4cb6-ac7f-5adc3cc32e34.jsonl "
+        "--name slab-midi --model opus"
+    )
+    assert (label, detail) == ("session", "slab-midi · resume 1efd3eba · v2.1.332")
+
+
+def test_tree_passes_lines_it_cannot_parse_through():
+    # psmisc's Linux format is a different shape entirely.
+    linux = "claude(123)---bash(456)---sleep(789)\n"
+    assert cp.styled_tree(linux).plain == linux
+
+
+def test_tree_off_a_terminal_is_pstree_verbatim(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(cp.shutil, "which", lambda name: "/bin/pstree")
+    monkeypatch.setattr(cp.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(
+        cp.subprocess, "run", lambda argv, **k: calls.append(argv) or SimpleNamespace(returncode=0)
+    )
+    assert cp.render_trees(["12"]) == 0
+    assert calls == [["/bin/pstree", "-p", "12"]]
+
+
+def test_tree_with_color_labels_the_output(monkeypatch, capsys):
+    monkeypatch.setattr(cp.shutil, "which", lambda name: "/bin/pstree")
+    monkeypatch.setattr(cp.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(
+        cp.subprocess, "run", lambda argv, **k: SimpleNamespace(returncode=0, stdout=_TREE)
+    )
+    assert cp.render_trees(["12409"], color=True) == 0
+    out = capsys.readouterr().out
+    assert "\x1b[" in out and "bg host" in out
+    # The pid asked about is highlighted; its ancestors and children are not.
+    assert "\x1b[1;33m12409" in out and "\x1b[1;33m12414" not in out
+
+
+@pytest.mark.parametrize(
+    "platform, argv",
+    [
+        ("darwin", ["/bin/pstree", "-w", "-p", "12"]),
+        ("linux", ["/bin/pstree", "-p", "12"]),
+    ],
+)
+def test_tree_with_color_passes_w_only_to_macos_pstree(monkeypatch, capsys, platform, argv):
+    calls = []
+    monkeypatch.setattr(cp.sys, "platform", platform)
+    monkeypatch.setattr(cp.shutil, "which", lambda name: "/bin/pstree")
+    monkeypatch.setattr(cp.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(
+        cp.subprocess,
+        "run",
+        lambda a, **k: calls.append((a, k)) or SimpleNamespace(returncode=0, stdout=""),
+    )
+    cp.render_trees(["12"], color=True)
+    [(called, kwargs)] = calls
+    assert called == argv
+    # Only stdout is captured, so pstree's errors still reach the terminal.
+    assert "stderr" not in kwargs and "capture_output" not in kwargs
