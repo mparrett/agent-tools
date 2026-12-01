@@ -8,7 +8,7 @@ import type { BadgeMode } from './model'
 
 const PANE = 'workstream'
 // A bare `/workstream` opens the pane or brings it forward; `/workstream close`
-// closes it. The skill that attaches and
+// closes it; `/workstream timeline` runs `workstream timeline` and opens the page. The skill that attaches and
 // resumes is `/workstream-manage`, a name of its own, so nothing here collides.
 const COMMAND = 'workstream'
 // `ls --session` is under a second, so the badge can keep close to the store;
@@ -23,6 +23,13 @@ const FRONTIER_EVERY_MS = 5 * 60_000
 // it has; this floor still picks up what another session changed, within a
 // quarter hour.
 const IDLE_REFRESH_MS = 15 * 60_000
+// `/workstream timeline` in a session attached to nothing draws what moved
+// recently. Narrower than the CLI's own default: a slash command is a glance at
+// this week, and every workstream drawn costs a frontier build.
+const TIMELINE_SINCE = '7d'
+// A timeline builds a frontier for each workstream it draws, so it can take
+// far longer than the pane's one-workstream calls.
+const TIMELINE_TIMEOUT_MS = 180_000
 
 const INITIAL: WorkstreamView = { attached: null, frontiers: [], error: null, isLoading: false }
 // Change the tag when WorkstreamView's fields change: a value outlives a reload.
@@ -52,14 +59,34 @@ let mode: BadgeMode = 'status'
 // The CLI beside this mod, not one found on PATH: a session started without an
 // interactive parent shell may not have ~/bin on PATH, and this copy always
 // matches the hooks the plugin ships.
-async function cli($: EngineInterface, args: string[]): Promise<string> {
+async function cli($: EngineInterface, args: string[], timeoutMs = 60_000): Promise<string> {
   const bin = `${$.plugin.root}/../../bin/workstream`
-  const r = await $.process.run([bin, ...args], { timeoutMs: 60_000 })
+  const r = await $.process.run([bin, ...args], { timeoutMs })
   if (r.exitCode !== 0) {
     const last = r.stderr.trim().split('\n').pop()
     throw new Error(last || `workstream ${args[0]} exited ${r.exitCode}`)
   }
   return r.stdout
+}
+
+// The session's own workstreams when it has any, else the recent ones; any
+// arguments go to the CLI as typed, in place of both.
+async function timelineArgs($: EngineInterface, extra: string[]): Promise<string[]> {
+  if (extra.length) return extra
+  // Asked now, not read from the view: an attach may have landed since the last refresh.
+  const attached = attachments(await cli($, ['ls', '--session', await $.session.id(), '--json']))
+  return attached.length ? attached.map(a => a.name) : ['--since', TIMELINE_SINCE]
+}
+
+async function runTimeline($: EngineInterface, extra: string[]): Promise<string> {
+  const args = await timelineArgs($, extra)
+  const out = JSON.parse(await cli($, ['timeline', ...args, '--open', '--json'], TIMELINE_TIMEOUT_MS)) as {
+    path: string
+    workstreams: string[]
+  }
+  const n = out.workstreams.length
+  const scope = args[0] === '--since' && !extra.length ? ` touched in the last ${TIMELINE_SINCE}` : ''
+  return `Timeline of ${n} workstream${n === 1 ? '' : 's'}${scope}: ${out.path}`
 }
 
 async function isPaneOpen($: EngineInterface): Promise<boolean> {
@@ -173,7 +200,7 @@ export const register: Register = (on, options) => {
   seat = null
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMAND, description: 'Open the workstream pane or bring it forward; /workstream close closes it' })
+    await $.command.register({ name: COMMAND, description: 'Open the workstream pane or bring it forward; /workstream close closes it; /workstream timeline draws an HTML timeline' })
     // Whatever started before is stopped first, so a second start never doubles the polling.
     for (const t of timers) t.cancel()
     timers = [
@@ -196,6 +223,14 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: COMMAND }, async ($, e) => {
+    const [sub, ...rest] = e.args.trim().split(/\s+/)
+    if (sub?.toLowerCase() === 'timeline') {
+      try {
+        return { text: await runTimeline($, rest) }
+      } catch (err) {
+        return { text: `workstream timeline failed: ${err instanceof Error ? err.message : String(err)}` }
+      }
+    }
     const arg = e.args.trim().toLowerCase()
     const pane = (await $.ui.panes()).find(p => p.id === PANE)
     if (arg === 'close' || arg === 'hide') {
@@ -203,7 +238,7 @@ export const register: Register = (on, options) => {
       await $.ui.close({ id: PANE })
       return { text: 'Workstream pane closed. /workstream reopens it.' }
     }
-    if (arg) return { text: 'Usage: /workstream [close]; /workstream-manage runs the skill.' }
+    if (arg) return { text: 'Usage: /workstream [close | timeline [ARGS]]; /workstream-manage runs the skill.' }
     // One waiting undrawn on a narrow terminal is closed, so a second
     // /workstream cancels it instead of leaving its frontier polling.
     if (pane && !pane.isPlaced) {

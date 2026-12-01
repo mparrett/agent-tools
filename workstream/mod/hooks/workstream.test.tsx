@@ -546,8 +546,70 @@ test('/workstream with arguments points at the skill and leaves the pane alone',
   stubPanes(on, opened, [], new Set())
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.settle()
-  expect((await $.command.run(slash('attach'))).text).toBe('Usage: /workstream [close]; /workstream-manage runs the skill.')
+  expect((await $.command.run(slash('attach'))).text).toBe('Usage: /workstream [close | timeline [ARGS]]; /workstream-manage runs the skill.')
   expect(opened).toEqual([])
+})
+
+// Records each timeline argv; `ls --session` answers with `lsJson`.
+function stubTimeline(on: On, lsJson: string, runs: string[][], fail = false) {
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.id', () => ({ value: SID }))
+  on('process.run', (_, e) => {
+    const i = e.argv.indexOf('timeline')
+    if (i < 0) return ok(e.argv.includes('ls') ? lsJson : FRONTIER)
+    runs.push(e.argv.slice(i + 1))
+    if (fail) return { value: { exitCode: 1, stdout: '', stderr: 'workstream: no workstreams to draw\n', isStdoutTruncated: false, isStderrTruncated: false } }
+    const names = e.argv.slice(i + 1).filter(a => !a.startsWith('-') && a !== '7d' && a !== '30d')
+    return ok(JSON.stringify({ path: '/c/timeline.html', bytes: 1, workstreams: names.length ? names : ['x', 'y'], backup: null }))
+  })
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [] }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+}
+
+test("/workstream timeline draws the session's attached workstreams", async ($, on) => {
+  const clock = mock.clock(on)
+  const runs: string[][] = []
+  stubTimeline(on, LS, runs)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect((await $.command.run(slash('timeline'))).text).toBe('Timeline of 2 workstreams: /c/timeline.html')
+  expect(runs).toEqual([['demo', 'ffff0000eeee', '--open', '--json']])
+})
+
+test('/workstream timeline in an unattached session draws what moved in the last 7d', async ($, on) => {
+  const clock = mock.clock(on)
+  const runs: string[][] = []
+  stubTimeline(on, '[]', runs)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect((await $.command.run(slash('Timeline'))).text).toBe(
+    'Timeline of 2 workstreams touched in the last 7d: /c/timeline.html',
+  )
+  expect(runs).toEqual([['--since', '7d', '--open', '--json']])
+})
+
+test('/workstream timeline passes its arguments through as typed', async ($, on) => {
+  const clock = mock.clock(on)
+  const runs: string[][] = []
+  stubTimeline(on, LS, runs)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect((await $.command.run(slash('timeline  --since 30d --all'))).text).toBe('Timeline of 2 workstreams: /c/timeline.html')
+  expect((await $.command.run(slash('timeline Other-WS'))).text).toBe('Timeline of 1 workstream: /c/timeline.html')
+  expect(runs).toEqual([
+    ['--since', '30d', '--all', '--open', '--json'],
+    ['Other-WS', '--open', '--json'],
+  ])
+})
+
+test('/workstream timeline reports a CLI failure as text', async ($, on) => {
+  const clock = mock.clock(on)
+  stubTimeline(on, '[]', [], true)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect((await $.command.run(slash('timeline'))).text).toBe('workstream timeline failed: workstream: no workstreams to draw')
 })
 
 test('an idle session redraws the badge without running the CLI, until a prompt or the floor', async ($, on) => {
