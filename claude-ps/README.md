@@ -58,8 +58,10 @@ daemon tracks it any more, so it can't be attached to and stays on its old build
 The Claude daemon itself always runs under launchd and is never counted.
 
 An orphan is often still active, so the listing says what each one is doing:
-the session it runs, its cwd, when its transcript was last written, and how many
-shells it holds; subagent transcripts count toward the last write. It also names
+the session it runs, its cwd, when it last took a turn, and how many shells it
+holds. The last turn is the newest user or assistant record in its transcript or
+its subagents' transcripts, not the file's mtime, because Claude Code keeps
+appending untimestamped records to a session nobody is using. It also names
 any non-orphaned process running the **same session** (resumed elsewhere) or the
 **same shell command in the same cwd** (restarted elsewhere). Those are hints that
 the orphan has been replaced, not proof: a command match says the work is being

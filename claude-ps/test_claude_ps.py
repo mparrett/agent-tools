@@ -1125,6 +1125,36 @@ def test_idle_minutes_reads_the_newest_transcript(tmp_path):
     assert cp.transcript_idle_minutes("missing", tmp_path) is None
 
 
+def _record(kind, minutes_ago):
+    ts = datetime.fromtimestamp(time.time() - minutes_ago * 60, tz=timezone.utc)
+    return json.dumps({"type": kind, "timestamp": ts.isoformat().replace("+00:00", "Z")})
+
+
+def test_idle_minutes_ignore_writes_after_the_last_message(tmp_path):
+    # Claude Code appends untimestamped data-flow-records to a session nobody is
+    # using, so the file was written just now but its last turn was two hours ago.
+    (tmp_path / "a").mkdir()
+    f = tmp_path / "a" / "s1.jsonl"
+    lines = [
+        _record("user", 125),
+        _record("assistant", 120),
+        json.dumps(
+            {"type": "system", "subtype": "away_summary", "timestamp": "2020-01-01T00:00:00Z"}
+        ),
+        json.dumps({"type": "data-flow-records", "dataFlowOn": True}),
+    ]
+    f.write_text("\n".join(lines) + "\n")
+    assert cp.transcript_idle_minutes("s1", tmp_path) == 120
+
+
+def test_idle_minutes_read_past_a_tail_with_no_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "TAIL_SCAN_BYTES", 64)
+    (tmp_path / "a").mkdir()
+    filler = json.dumps({"type": "data-flow-records", "pad": "x" * 200})
+    (tmp_path / "a" / "s1.jsonl").write_text(f"{_record('assistant', 30)}\n{filler}\n{filler}\n")
+    assert cp.transcript_idle_minutes("s1", tmp_path) == 30
+
+
 def test_orphan_lines_name_session_activity_and_replacements():
     lines = cp.orphan_lines(
         [
@@ -1143,3 +1173,11 @@ def test_orphan_lines_name_session_activity_and_replacements():
     assert lines[0] == "  100  4e426cec · /w/maru · last active 2h ago · holding 2 shells"
     assert lines[1].endswith("same session also running under 200")
     assert lines[2].endswith("same shell command in the same cwd under 300")
+
+
+def test_idle_minutes_read_a_naive_timestamp_as_utc(tmp_path):
+    (tmp_path / "a").mkdir()
+    ts = datetime.fromtimestamp(time.time() - 45 * 60, tz=timezone.utc).replace(tzinfo=None)
+    record = json.dumps({"type": "user", "timestamp": ts.isoformat()})
+    (tmp_path / "a" / "s1.jsonl").write_text(record + "\n")
+    assert cp.transcript_idle_minutes("s1", tmp_path) == 45
