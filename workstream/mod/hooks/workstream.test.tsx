@@ -559,8 +559,10 @@ function stubTimeline(on: On, lsJson: string, runs: string[][], fail = false) {
     if (i < 0) return ok(e.argv.includes('ls') ? lsJson : FRONTIER)
     runs.push(e.argv.slice(i + 1))
     if (fail) return { value: { exitCode: 1, stdout: '', stderr: 'workstream: no workstreams to draw\n', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (e.argv.includes('--help')) return ok('usage: workstream timeline [-h] [ws ...]\n')
     const names = e.argv.slice(i + 1).filter(a => !a.startsWith('-') && a !== '7d' && a !== '30d')
-    return ok(JSON.stringify({ path: '/c/timeline.html', bytes: 1, workstreams: names.length ? names : ['x', 'y'], backup: null }))
+    // A line ahead of the JSON, as a browser sharing stdout prints on Linux.
+    return ok('browser noise\n' + JSON.stringify({ path: '/c/timeline.html', bytes: 1, workstreams: names.length ? names : ['x', 'y'], backup: null }) + '\n')
   })
   on('ui.status', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -602,6 +604,10 @@ test('/workstream timeline passes its arguments through as typed', async ($, on)
     ['--since', '30d', '--all', '--open', '--json'],
     ['Other-WS', '--open', '--json'],
   ])
+  expect((await $.command.run(slash('timeline --help'))).text).toBe('usage: workstream timeline [-h] [ws ...]')
+  expect((await $.command.run(slash('timeline -o -'))).text).toMatch(/^Usage: \/workstream timeline/)
+  expect((await $.command.run(slash('timeline --output=x.html'))).text).toMatch(/^Usage: \/workstream timeline/)
+  expect(runs.length).toBe(3)
 })
 
 test('/workstream timeline reports a CLI failure as text', async ($, on) => {

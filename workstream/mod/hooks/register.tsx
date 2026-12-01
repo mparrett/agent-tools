@@ -79,11 +79,19 @@ async function timelineArgs($: EngineInterface, extra: string[]): Promise<string
 }
 
 async function runTimeline($: EngineInterface, extra: string[]): Promise<string> {
-  const args = await timelineArgs($, extra)
-  const out = JSON.parse(await cli($, ['timeline', ...args, '--open', '--json'], TIMELINE_TIMEOUT_MS)) as {
-    path: string
-    workstreams: string[]
+  // The command always writes a file and opens it; `-o -` would print the page
+  // itself into the reply.
+  if (extra.some(x => x === '-o' || x.startsWith('--output') || /^-o./.test(x))) {
+    return 'Usage: /workstream timeline [ws...] [--since W] [--all]; the page goes to its default path. Run the CLI for -o.'
   }
+  const args = await timelineArgs($, extra)
+  const stdout = await cli($, ['timeline', ...args, '--open', '--json'], TIMELINE_TIMEOUT_MS)
+  // The JSON is the last line: a browser launched by --open can share stdout
+  // and print ahead of it (xdg-open on Linux). No JSON at all means the CLI
+  // printed something else, such as --help, which is shown as it is.
+  const last = stdout.trim().split('\n').pop() ?? ''
+  if (!last.startsWith('{')) return stdout.trim()
+  const out = JSON.parse(last) as { path: string; workstreams: string[] }
   const n = out.workstreams.length
   const scope = args[0] === '--since' && !extra.length ? ` touched in the last ${TIMELINE_SINCE}` : ''
   return `Timeline of ${n} workstream${n === 1 ? '' : 's'}${scope}: ${out.path}`
