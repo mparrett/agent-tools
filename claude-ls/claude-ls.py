@@ -3193,29 +3193,53 @@ def search_session_content(
     runs = [("store", ["rg", "-l", *flags, *targets])]
     if archive_targets:
         runs.append(("archive", ["rg", "-c", "--search-zip", *flags, *archive_targets]))
-    try:
-        procs = [
-            (name, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
-            for name, cmd in runs
-        ]
-    except OSError as e:
-        # Spawn failed outright (argv too long, fork failure). A traceback here
-        # would be the only unhandled path in an otherwise carefully degraded
-        # function.
-        print(f"error: could not run ripgrep: {e}", file=sys.stderr)
-        sys.exit(2)
-    outputs = {}
+    procs: List[Tuple[str, Any]] = []
+    outputs: Dict[str, Tuple[str, str, int]] = {}
     deadline = time.monotonic() + 30
     try:
+        try:
+            for name, cmd in runs:
+                procs.append(
+                    (
+                        name,
+                        subprocess.Popen(
+                            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                        ),
+                    )
+                )
+        except OSError as e:
+            # Spawn failed outright (argv too long, fork failure). A traceback
+            # here would be the only unhandled path in an otherwise carefully
+            # degraded function.
+            print(f"error: could not run ripgrep: {e}", file=sys.stderr)
+            sys.exit(2)
         for name, proc in procs:
-            out, err = proc.communicate(timeout=max(0.1, deadline - time.monotonic()))
+            try:
+                out, err = proc.communicate(timeout=max(0.1, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                if name == "store":
+                    print(
+                        f"warning: content search timed out after 30s for '{query}'",
+                        file=sys.stderr,
+                    )
+                    return []
+                # The store's hits stand; only archived content went unsearched.
+                print(
+                    "warning: searching archived transcripts timed out after 30s; "
+                    "results leave out some archived sessions",
+                    file=sys.stderr,
+                )
+                continue
             outputs[name] = (out, err, proc.returncode)
-    except subprocess.TimeoutExpired:
+    finally:
+        # Whatever ended the search (an early return, a failed spawn, Ctrl-C),
+        # no rg or its decompressors keep running behind it.
         for _, proc in procs:
-            proc.kill()
-            proc.communicate()
-        print(f"warning: content search timed out after 30s for '{query}'", file=sys.stderr)
-        return []
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
     out, stderr, returncode = outputs["store"]
     matching_files = out.strip().split("\n") if out.strip() else []
     if "archive" in outputs:
@@ -3299,21 +3323,19 @@ def _settle_archive_errors(stderr: str, returncode: int, have_matches: bool) -> 
     """ripgrep's exit status once errors from searching archives are accounted for.
 
     Archives are searched with -c, which reads every stream to its end, so a
-    broken pipe from the decompressor shouldn't occur; if one does, it means rg
-    stopped early, not that the archive is unreadable. Any
+    broken pipe from the decompressor means rg stopped early and may have left
+    the file out: it counts as a failure like any other. Any
     other failure confined to `.zst` archives (no zstd binary, a corrupt file)
     costs only archived content, so it's a warning rather than a failed search.
     An error on anything else keeps the status as it was."""
     errors = _RG_ERROR_RE.findall(stderr)
     if not errors or any(not path.endswith(".zst") for path, _ in errors):
         return returncode
-    real = [path for path, msg in errors if "Broken pipe" not in msg]
-    if real:
-        print(
-            f"warning: {len(real)} archived transcript(s) could not be searched "
-            f"(is zstd installed?), e.g. {real[0]}",
-            file=sys.stderr,
-        )
+    print(
+        f"warning: {len(errors)} archived transcript(s) could not be searched "
+        f"(is zstd installed?), e.g. {errors[0][0]}",
+        file=sys.stderr,
+    )
     return 0 if have_matches else 1
 
 

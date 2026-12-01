@@ -194,6 +194,9 @@ def test_search_exits_nonzero_on_rg_error(tmp_path, monkeypatch):
         def communicate(self, timeout=None):
             return "", "rg: boom"
 
+        def poll(self):
+            return self.returncode
+
     monkeypatch.setattr(cl.subprocess, "Popen", FailedRg)
     with pytest.raises(SystemExit) as exc:
         cl.search_session_content(str(base), "zshrc")
