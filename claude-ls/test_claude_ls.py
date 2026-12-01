@@ -1748,6 +1748,8 @@ def test_list_is_here_with_five_rows(monkeypatch):
         ["list", "-n", "3", "--session-id=abc"],
         ["--no-color", "list", "-c", "chess"],
         ["list", "conv.jsonl"],
+        ["list", "-cchess"],
+        ["list", "-ruser"],
     ],
 )
 def test_old_list_usage_points_at_messages(argv, capsys):
@@ -1761,7 +1763,14 @@ def test_old_list_usage_points_at_messages(argv, capsys):
 
 
 @pytest.mark.parametrize(
-    "argv", [["list"], ["list", "-n", "3", "--deep"], ["search", "list", "-r", "1"]]
+    "argv",
+    [
+        ["list"],
+        ["list", "-n", "3", "--deep"],
+        ["list", "-C", "~/src/app"],
+        ["search", "list", "-r", "1"],
+        ["-h", "list", "-r", "user"],
+    ],
 )
 def test_new_list_usage_passes(argv):
     cl._old_list_usage(argv)

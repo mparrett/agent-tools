@@ -309,9 +309,12 @@ _OLD_LIST_FLAGS = {"-c", "--contains", "-r", "--role", "-s", "--session-id"}
 
 
 def _mode_index(argv) -> Optional[int]:
-    """Where the mode sits in argv: past global flags and --base-dir's value."""
+    """Where the mode sits in argv: past global flags and --base-dir's value.
+    None for a help request, which argparse answers whatever follows it."""
     i = 0
     while i < len(argv):
+        if argv[i] in ("-h", "--help"):
+            return None
         if argv[i] == "--base-dir":
             i += 2
         elif argv[i].startswith("-"):
@@ -329,7 +332,8 @@ def _old_list_usage(argv) -> None:
     if i is None or argv[i] != "list":
         return
     rest = argv[i + 1 :]
-    flags = {tok.split("=", 1)[0] for tok in rest}
+    # --flag=value and -fvalue both carry the flag in their head.
+    flags = {tok.split("=", 1)[0] if tok.startswith("--") else tok[:2] for tok in rest}
     if flags & _OLD_LIST_FLAGS or any(tok.endswith(".jsonl") for tok in rest):
         print(
             "claude-ls: `list` now lists sessions; for messages run "
