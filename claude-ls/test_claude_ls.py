@@ -3063,11 +3063,13 @@ def test_who_me_and_dir_and_within_filter_the_fleet(tmp_path, monkeypatch, capsy
         "sid-b",
         "sid-c",
     ]
-    # sid-d has no transcript, so it has no activity to be within anything
+    # sid-d has no transcript, so it has no activity to be within anything. sid-c's
+    # file was written just now, but its last message is from 2026-09-05, and
+    # activity is the last message. sid-a and sid-b carry no timestamps, so their
+    # mtime stands in.
     assert sorted(r["session_id"] for r in _who_json(base, capsys, within=5)) == [
         "sid-a",
         "sid-b",
-        "sid-c",
     ]
 
 
@@ -3880,6 +3882,37 @@ def test_last_message_time_falls_back_to_a_full_read(tmp_path):
     path.write_text(body)
     assert path.stat().st_size > cl._TAIL_SCAN_BYTES
     assert cl.last_message_time(path) == cl._parse_ts(_ts(4)).timestamp()
+
+
+def _rec_minutes_ago(kind, minutes):
+    when = datetime.fromtimestamp(time.time() - minutes * 60, tz=timezone.utc)
+    return json.dumps({"type": kind, "timestamp": when.isoformat().replace("+00:00", "Z")})
+
+
+def test_seconds_since_activity_ignores_writes_after_the_last_message(tmp_path):
+    # Claude Code appends untimestamped data-flow-records to a quiet session, so
+    # the file is fresh while its last turn was two hours ago.
+    path = tmp_path / "s1.jsonl"
+    path.write_text(
+        _rec_minutes_ago("assistant", 120) + "\n" + json.dumps({"type": "data-flow-records"}) + "\n"
+    )
+    assert int(cl._seconds_since_activity(path) // 60) == 120
+    assert cl._seconds_since_write(path) < 60
+
+
+def test_seconds_since_activity_counts_subagents_and_falls_back_to_mtime(tmp_path):
+    path = tmp_path / "s1.jsonl"
+    path.write_text(_rec_minutes_ago("assistant", 120) + "\n")
+    sub = tmp_path / "s1" / "subagents"
+    sub.mkdir(parents=True)
+    (sub / "agent-a1.jsonl").write_text(_rec_minutes_ago("user", 15) + "\n")
+    # A session waiting on a subagent is not idle since its own last turn.
+    assert int(cl._seconds_since_activity(path) // 60) == 15
+    stub = tmp_path / "stub.jsonl"
+    stub.write_text(json.dumps({"type": "transcript-stub"}) + "\n")
+    os.utime(stub, (time.time() - 3600, time.time() - 3600))
+    assert int(cl._seconds_since_activity(stub) // 60) == 60
+    assert cl._seconds_since_activity(tmp_path / "missing.jsonl") is None
 
 
 def test_codex_payload_records_count_as_messages(tmp_path):

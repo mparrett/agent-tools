@@ -135,8 +135,9 @@ claude-ls agents -p webapp --sort start      this project's agents, newest first
 claude-ls resume <id>                        then pick one back up
 ```
 
-- **Sort** — `--sort active` (default: live agents first, then by the last write to
-  the transcript, whoever made it), `sent` (by your last message: the one to reach
+- **Sort** — `--sort active` (default: live agents first, then by the last message,
+  the session's or a subagent's; not the transcript's last write, which keeps moving
+  after a session goes quiet), `sent` (by your last message: the one to reach
   for after backgrounding an agent mid-conversation), `start` (newest first);
   `--reverse` flips any of them.
 - **Filter** — `--state` takes working, blocked, done, stopped, or an interactive
