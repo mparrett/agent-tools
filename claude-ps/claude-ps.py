@@ -322,8 +322,10 @@ def resolve_parent_comms(procs):
         p["parent_comm"] = comms.get(p["ppid"])
 
 
-# Bytes read from a transcript's end to find its last message. Mirrors claude-ls's
-# _TAIL_SCAN_BYTES; a tail holding no message falls back to a whole-file read.
+# Bytes first read from a transcript's end to find its last message; mirrors
+# claude-ls's _TAIL_SCAN_BYTES. A window holding no message grows fourfold rather
+# than jumping to a whole-file read: a transcript can run to hundreds of MB, and its
+# last record can be a tool result larger than the window.
 TAIL_SCAN_BYTES = 256 * 1024
 
 
@@ -352,14 +354,18 @@ def _last_message_time(path, size):
                     ts = datetime.fromisoformat(obj.get("timestamp", "").replace("Z", "+00:00"))
                 except (ValueError, AttributeError):
                     continue
+                if ts.tzinfo is None:  # a naive stamp would be read as local time
+                    ts = ts.replace(tzinfo=timezone.utc)
                 found = ts.timestamp()
         return found
 
-    if size > TAIL_SCAN_BYTES:
-        found = scan(size - TAIL_SCAN_BYTES)
-        if found is not None:
+    window = TAIL_SCAN_BYTES
+    while True:
+        offset = max(0, size - window)
+        found = scan(offset)
+        if found is not None or offset == 0:
             return found
-    return scan(0)
+        window *= 4
 
 
 def transcript_idle_minutes(session_id, root=None):

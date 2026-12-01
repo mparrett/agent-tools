@@ -1173,3 +1173,11 @@ def test_orphan_lines_name_session_activity_and_replacements():
     assert lines[0] == "  100  4e426cec · /w/maru · last active 2h ago · holding 2 shells"
     assert lines[1].endswith("same session also running under 200")
     assert lines[2].endswith("same shell command in the same cwd under 300")
+
+
+def test_idle_minutes_read_a_naive_timestamp_as_utc(tmp_path):
+    (tmp_path / "a").mkdir()
+    ts = datetime.fromtimestamp(time.time() - 45 * 60, tz=timezone.utc).replace(tzinfo=None)
+    record = json.dumps({"type": "user", "timestamp": ts.isoformat()})
+    (tmp_path / "a" / "s1.jsonl").write_text(record + "\n")
+    assert cp.transcript_idle_minutes("s1", tmp_path) == 45
