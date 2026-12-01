@@ -1243,3 +1243,29 @@ def test_tree_with_color_labels_the_output(monkeypatch, capsys):
     assert cp.render_trees(["12409"], color=True) == 0
     out = capsys.readouterr().out
     assert "\x1b[" in out and "bg host" in out
+    # The pid asked about is highlighted; its ancestors and children are not.
+    assert "\x1b[1;33m12409" in out and "\x1b[1;33m12414" not in out
+
+
+@pytest.mark.parametrize(
+    "platform, argv",
+    [
+        ("darwin", ["/bin/pstree", "-w", "-p", "12"]),
+        ("linux", ["/bin/pstree", "-p", "12"]),
+    ],
+)
+def test_tree_with_color_passes_w_only_to_macos_pstree(monkeypatch, capsys, platform, argv):
+    calls = []
+    monkeypatch.setattr(cp.sys, "platform", platform)
+    monkeypatch.setattr(cp.shutil, "which", lambda name: "/bin/pstree")
+    monkeypatch.setattr(cp.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(
+        cp.subprocess,
+        "run",
+        lambda a, **k: calls.append((a, k)) or SimpleNamespace(returncode=0, stdout=""),
+    )
+    cp.render_trees(["12"], color=True)
+    [(called, kwargs)] = calls
+    assert called == argv
+    # Only stdout is captured, so pstree's errors still reach the terminal.
+    assert "stderr" not in kwargs and "capture_output" not in kwargs

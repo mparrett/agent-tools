@@ -1288,8 +1288,9 @@ def tree_role(cmd):
     return "", "bold green", cmd.replace(home, "~")
 
 
-def styled_tree(output, me=None):
-    """Rich Text for pstree's output, one labelled line per process."""
+def styled_tree(output, me=None, focus=None):
+    """Rich Text for pstree's output, one labelled line per process; `focus` is the
+    pid asked about, highlighted as the listing highlights an orphan."""
     me = me or os.environ.get("USER", "")
     out = Text()
     for line in output.splitlines():
@@ -1299,8 +1300,8 @@ def styled_tree(output, me=None):
             continue
         label, style, detail = tree_role(m["cmd"])
         out.append(m["tree"], style="dim")
-        orphan = label == "bg host" or (label == "session" and "--bg-pty-host" in m["cmd"])
-        out.append(m["pid"], style="bold yellow" if orphan else "bold")
+        focused = focus is not None and m["pid"].lstrip("0") == str(focus).lstrip("0")
+        out.append(m["pid"], style="bold yellow" if focused else "bold")
         if m["user"] != me:
             out.append(f" {m['user']}", style="dim")
         if label:
@@ -1346,10 +1347,16 @@ def render_trees(pids, color=False):
             if subprocess.run([pstree, "-p", pid]).returncode:
                 status = 1
             continue
-        result = subprocess.run([pstree, "-w", "-p", pid], capture_output=True, text=True)
+        # -w (don't truncate to the window) is Fred Hucht's; psmisc rejects it and
+        # never truncates a pipe anyway. stderr is left alone so pstree's own
+        # errors still reach the user.
+        argv = [pstree, "-w", "-p", pid] if sys.platform == "darwin" else [pstree, "-p", pid]
+        result = subprocess.run(argv, stdout=subprocess.PIPE, text=True)
         if result.returncode:
             status = 1
-        console.print(styled_tree(result.stdout), end="", no_wrap=True, overflow="ellipsis")
+        console.print(
+            styled_tree(result.stdout, focus=pid), end="", no_wrap=True, overflow="ellipsis"
+        )
     return status
 
 
