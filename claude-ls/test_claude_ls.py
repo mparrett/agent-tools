@@ -16,7 +16,6 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -185,11 +184,20 @@ def test_search_exits_nonzero_on_rg_error(tmp_path, monkeypatch):
     base = tmp_path / "projects"
     _make_corpus(base)
     monkeypatch.setattr(cl.shutil, "which", lambda _name: "/usr/bin/rg")
-    monkeypatch.setattr(
-        cl.subprocess,
-        "run",
-        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 2, stdout="", stderr="rg: boom"),
-    )
+
+    class FailedRg:
+        returncode = 2
+
+        def __init__(self, cmd, **kw):
+            pass
+
+        def communicate(self, timeout=None):
+            return "", "rg: boom"
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(cl.subprocess, "Popen", FailedRg)
     with pytest.raises(SystemExit) as exc:
         cl.search_session_content(str(base), "zshrc")
     assert exc.value.code != 0

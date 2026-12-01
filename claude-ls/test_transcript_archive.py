@@ -341,12 +341,80 @@ def test_search_skips_archives_whose_transcript_is_gone(store):
     assert cl.search_session_content(str(projects), "kumquats") == []
 
 
+@pytest.mark.skipif(
+    shutil.which("rg") is None or shutil.which("zstd") is None,
+    reason="needs ripgrep and the zstd CLI",
+)
+def test_search_finds_every_archive_that_matches_early(store, capsys):
+    # With -l, rg stopped reading each archive at its first match; zstd died of
+    # a broken pipe, and across several files rg dropped most of them from its
+    # hits. It takes a few MB of incompressible text after the match to show.
+    import random
+
+    projects, archive = store
+    rng = random.Random(7)
+    filler = "".join(
+        _assistant("".join(rng.choice("abcdefghij ") for _ in range(400)), "2026-01-02T11:00:00Z")
+        for _ in range(5000)
+    )
+    blob = _compress((ORIGINAL + filler).encode())
+    stubs = []
+    for k in range(8):
+        sid = f"{k:08d}-0000-0000-0000-000000000000"
+        path = archive / KEY / f"{sid}.jsonl.zst"
+        path.write_bytes(blob)
+        stub = _stub(projects, path)
+        stubs.append(stub.rename(stub.with_name(f"{sid}.jsonl")))
+    results = cl.search_session_content(str(projects), "kumquats")
+    assert sorted(sess for _, sess, _ in results) == sorted(stubs)
+    assert "could not be searched" not in capsys.readouterr().err
+
+
 _PIPE = "rg: /a/k/s.jsonl.zst: \n----\nzstd: error 70 : Write error : cannot write block : Broken pipe\n----\n"
 
 
-def test_broken_pipe_from_an_early_exit_is_not_an_error(capsys):
+def test_a_broken_pipe_from_an_archive_is_reported(capsys):
+    # Archives are read with -c, to the end; a broken pipe means rg stopped
+    # early and may have left the file out, so it is not passed over quietly.
     assert cl._settle_archive_errors(_PIPE * 2, 2, have_matches=True) == 0
-    assert capsys.readouterr().err == ""
+    assert "2 archived transcript(s) could not be searched" in capsys.readouterr().err
+
+
+def test_an_archive_timeout_keeps_the_store_hits(store, monkeypatch, capsys):
+    projects, archive = store
+    hit = projects / KEY / "live.jsonl"
+    hit.write_text(_user("kumquats today", "2026-05-01T00:00:00Z"))
+    _archive(archive)
+    real = cl.subprocess.Popen
+
+    class SlowArchiveRg:
+        def __init__(self, cmd, **kw):
+            self.cmd, self.proc = cmd, real(cmd, **kw)
+            self.returncode = None
+
+        def communicate(self, timeout=None):
+            # The first wait times out; the one after kill() collects the output.
+            if "-c" in self.cmd and timeout is not None:
+                raise cl.subprocess.TimeoutExpired(self.cmd, timeout)
+            out = self.proc.communicate(timeout=timeout)
+            self.returncode = self.proc.returncode
+            return out
+
+        def poll(self):
+            return self.proc.poll()
+
+        def kill(self):
+            self.proc.kill()
+
+        def wait(self):
+            return self.proc.wait()
+
+    if shutil.which("rg") is None:
+        pytest.skip("ripgrep not installed")
+    monkeypatch.setattr(cl.subprocess, "Popen", SlowArchiveRg)
+    results = cl.search_session_content(str(projects), "kumquats")
+    assert [sess for _, sess, _ in results] == [hit]
+    assert "archived transcripts timed out" in capsys.readouterr().err
 
 
 def test_archive_only_errors_warn_instead_of_failing(capsys):
@@ -358,6 +426,7 @@ def test_archive_only_errors_warn_instead_of_failing(capsys):
 def test_archive_path_containing_colon_space_is_still_an_archive(capsys):
     err = _PIPE.replace("/a/k/s.jsonl.zst", "/a/x: y/k/s.jsonl.zst")
     assert cl._settle_archive_errors(err, 2, have_matches=True) == 0
+    assert "e.g. /a/x: y/k/s.jsonl.zst" in capsys.readouterr().err
 
 
 def test_errors_outside_archives_still_fail():
