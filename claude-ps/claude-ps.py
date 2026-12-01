@@ -322,12 +322,54 @@ def resolve_parent_comms(procs):
         p["parent_comm"] = comms.get(p["ppid"])
 
 
-def transcript_idle_minutes(session_id, root=None):
-    """Minutes since this session last wrote its transcript, or None if not found.
+# Bytes read from a transcript's end to find its last message. Mirrors claude-ls's
+# _TAIL_SCAN_BYTES; a tail holding no message falls back to a whole-file read.
+TAIL_SCAN_BYTES = 256 * 1024
 
-    The transcript is the one record every turn and tool call appends to, so its
-    mtime is the session's last activity. Globbed across project slugs because a
-    session's slug is where it started, which its cwd no longer says.
+
+def _last_message_time(path, size):
+    """Epoch of the last user or assistant record in a transcript, or None.
+
+    Not the mtime: Claude Code keeps appending untimestamped `data-flow-records`
+    lines to a session nobody is using, so a transcript last written a minute ago
+    can belong to a session whose last turn was a day ago.
+    """
+
+    def scan(offset):
+        found = None
+        with open(path, "rb") as fh:
+            if offset:
+                fh.seek(offset)
+                fh.readline()  # the seek lands mid-line, and that fragment isn't JSON
+            for raw in fh:
+                try:
+                    obj = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant"):
+                    continue
+                try:
+                    ts = datetime.fromisoformat(obj.get("timestamp", "").replace("Z", "+00:00"))
+                except (ValueError, AttributeError):
+                    continue
+                found = ts.timestamp()
+        return found
+
+    if size > TAIL_SCAN_BYTES:
+        found = scan(size - TAIL_SCAN_BYTES)
+        if found is not None:
+            return found
+    return scan(0)
+
+
+def transcript_idle_minutes(session_id, root=None):
+    """Minutes since this session's last message, or None if no transcript is found.
+
+    Read from the last user or assistant record rather than the file's mtime (see
+    _last_message_time). A transcript with no message at all, such as an
+    archived-transcript stub, falls back to its mtime. Globbed across project
+    slugs because a session's slug is where it started, which its cwd no longer
+    says.
 
     Subagent transcripts under `<slug>/<session-id>/` count too: a session waiting
     on a long subagent writes nothing to its own transcript until it returns, and
@@ -338,15 +380,17 @@ def transcript_idle_minutes(session_id, root=None):
         paths = [*base.glob(f"*/{session_id}.jsonl"), *base.glob(f"*/{session_id}/**/*.jsonl")]
     except OSError:
         return None
-    mtimes = []
+    times = []
     for path in paths:
         try:
-            mtimes.append(path.stat().st_mtime)
+            st = path.stat()
+            last = _last_message_time(path, st.st_size)
         except OSError:
             continue
-    if not mtimes:
+        times.append(last if last is not None else st.st_mtime)
+    if not times:
         return None
-    return max(0, int((time.time() - max(mtimes)) // 60))
+    return max(0, int((time.time() - max(times)) // 60))
 
 
 def describe_orphans(procs, table, registry, transcripts=None):
