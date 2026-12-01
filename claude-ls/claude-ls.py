@@ -516,6 +516,12 @@ def parse_args():
         "--brief", "-b", action="store_true", help="One line per session, no snippet"
     )
     search_parser.add_argument(
+        "--with-names",
+        action="store_true",
+        help="Show each session's name: its /rename title, else Claude Code's own title. "
+        "Reads the end of each shown transcript (default: off)",
+    )
+    search_parser.add_argument(
         "--case-sensitive",
         "-s",
         action="store_true",
@@ -3436,6 +3442,54 @@ def _stamp(dt: datetime, fmt: str) -> Tuple[str, str]:
     return local.strftime(fmt), local.strftime("%Z")
 
 
+# Claude Code re-appends both title records as the session goes on, so the latest
+# sits near the end; these bound how far back a name lookup reads.
+_NAME_CHUNK = 64 * 1024
+_NAME_MAX_BYTES = 4 << 20
+
+
+def session_name(path) -> str:
+    """The session's name: its latest `custom-title` (set by /rename), else its
+    latest `ai-title`, else "". Reads backwards from the end in chunks, and stops
+    at the first custom-title, since a rename beats Claude Code's own title even
+    when an ai-title was written after it. An archived stub keeps both."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            end = fh.tell()
+            ai = ""
+            pos, carry = end, b""
+            while pos > 0 and end - pos < _NAME_MAX_BYTES:
+                step = min(_NAME_CHUNK, pos)
+                pos -= step
+                fh.seek(pos)
+                block = fh.read(step) + carry
+                lines = block.split(b"\n")
+                # The first piece may be a partial line; it joins the next chunk.
+                carry = lines[0] if pos > 0 else b""
+                for raw in reversed(lines[1:] if pos > 0 else lines):
+                    if b'"custom-title"' not in raw and (ai or b'"ai-title"' not in raw):
+                        continue
+                    try:
+                        rec = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if not isinstance(rec, dict):
+                        continue
+                    if rec.get("type") == "custom-title" and rec.get("customTitle"):
+                        return str(rec["customTitle"])
+                    if rec.get("type") == "ai-title" and rec.get("aiTitle") and not ai:
+                        ai = str(rec["aiTitle"])
+            return ai
+    except OSError:
+        return ""
+
+
+def _trim_name(name: str, width: int = 30) -> str:
+    name = " ".join(name.split())
+    return name if len(name) <= width else name[: width - 1] + "…"
+
+
 def _search_times(first_at: Optional[datetime], mtime: float, expanded: bool) -> str:
     """The row's two times: when the query first appears, and the session's last
     activity. Rows sort by the second, but a search usually asks about the first,
@@ -3856,6 +3910,7 @@ def search_content_mode(args, console: Optional[Console]):
     width = getattr(args, "width", 50)
     count = getattr(args, "count", 5)
     show_work = not getattr(args, "no_work", False)
+    with_names = getattr(args, "with_names", False)
     no_color = args.no_color or console is None
     since_epoch = _parse_date_arg(getattr(args, "since", None))
     until_epoch = _parse_date_arg(getattr(args, "until", None), end_of_day=True)
@@ -3978,6 +4033,9 @@ def search_content_mode(args, console: Optional[Console]):
         proj_name = format_project_identifier(proj.name)
         owner = subagent_owner(sess)
         sub_note = f"  ⎇ subagent of {owner.stem[:8]}" if owner else ""
+        # Only shown rows are read, and only with the flag, so plain search
+        # costs what it did.
+        name = _trim_name(session_name(sess)) if with_names else ""
         if force_context:
             # Expanded: full id, working dir, where edits/PRs landed, all snippets.
             working_dir = project_folder_to_cwd(proj.name)
@@ -3989,7 +4047,10 @@ def search_content_mode(args, console: Optional[Console]):
                 if entries:
                     work_line = work_signals_oneline(derive_work_signals(entries))
             if no_color:
-                print(f"{idx_str}  {sess.stem}  {time_str}  ({proj_name})  {working_dir}{sub_note}")
+                named = f"  {name}" if name else ""
+                print(
+                    f"{idx_str}  {sess.stem}  {time_str}  ({proj_name}){named}  {working_dir}{sub_note}"
+                )
                 if work_line:
                     print(f"    ↳ {work_line}")
                 if verbose:
@@ -4002,6 +4063,8 @@ def search_content_mode(args, console: Optional[Console]):
                 text.append(f"{sess.stem}  ", style="white")
                 text.append(f"{time_str}  ", style="dim")
                 text.append(f"({proj_name})  ", style="cyan")
+                if name:
+                    text.append(f"{name}  ", style="bold")
                 text.append(working_dir, style="dim blue")
                 text.append(sub_note, style="blue")
                 console.print(text)
@@ -4031,6 +4094,8 @@ def search_content_mode(args, console: Optional[Console]):
             snippet = snippets[0][1]
             if no_color:
                 line = f"{idx_str}  {short_id}  {time_str}  {proj_name}{sub_note}"
+                if name:
+                    line += f"  {name}"
                 if not brief:
                     line += f"  {snippet}"
                 print(line)
@@ -4043,6 +4108,8 @@ def search_content_mode(args, console: Optional[Console]):
                 text.append(f"{time_str}  ", style="dim")
                 text.append(proj_name, style="cyan")
                 text.append(sub_note, style="blue")
+                if name:
+                    text.append(f"  {name}", style="bold")
                 if not brief:
                     text.append("  ")
                     _append_highlighted(text, snippet)
