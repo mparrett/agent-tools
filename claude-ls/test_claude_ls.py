@@ -3063,13 +3063,14 @@ def test_who_me_and_dir_and_within_filter_the_fleet(tmp_path, monkeypatch, capsy
         "sid-b",
         "sid-c",
     ]
-    # sid-d has no transcript, so it has no activity to be within anything. sid-c's
-    # file was written just now, but its last message is from 2026-09-05, and
-    # activity is the last message. sid-a and sid-b carry no timestamps, so their
-    # mtime stands in.
+    # sid-c's file was written just now, but its last message is from 2026-09-05,
+    # and activity is the last message. sid-a and sid-b carry no timestamps, so
+    # their mtime stands in. sid-d has no transcript, but it is busy, which is
+    # activity now whatever the transcript says.
     assert sorted(r["session_id"] for r in _who_json(base, capsys, within=5)) == [
         "sid-a",
         "sid-b",
+        "sid-d",
     ]
 
 
@@ -3908,6 +3909,9 @@ def test_seconds_since_activity_counts_subagents_and_falls_back_to_mtime(tmp_pat
     (sub / "agent-a1.jsonl").write_text(_rec_minutes_ago("user", 15) + "\n")
     # A session waiting on a subagent is not idle since its own last turn.
     assert int(cl._seconds_since_activity(path) // 60) == 15
+    # A subagent file with no message doesn't count, however fresh its mtime.
+    (sub / "agent-a1.jsonl").write_text(json.dumps({"type": "data-flow-records"}) + "\n")
+    assert int(cl._seconds_since_activity(path) // 60) == 120
     stub = tmp_path / "stub.jsonl"
     stub.write_text(json.dumps({"type": "transcript-stub"}) + "\n")
     os.utime(stub, (time.time() - 3600, time.time() - 3600))

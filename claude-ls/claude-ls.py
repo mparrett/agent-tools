@@ -7103,20 +7103,32 @@ def _seconds_since_activity(path) -> Optional[float]:
     (`data-flow-records`) to a session nobody is using, so a session whose last
     turn was a day ago can show a write from a minute ago. Subagents count because
     a session waiting on one writes nothing to its own transcript until it
-    returns. A file with no message at all (an archived-transcript stub) falls
-    back to its mtime.
+    returns. A main transcript with no message at all (an archived-transcript
+    stub) falls back to its mtime; a subagent file with none counts for nothing,
+    since its mtime is the drift this measure exists to avoid.
+
+    It cannot see a tool call still running: nothing is written until it returns,
+    so a caller that knows the process is busy should say so itself.
     """
     path = Path(path)
-    newest = None
-    for f in [path, *(e["path"] for e in _subagent_pool(path).values())]:
-        ts = last_message_time(f)
-        if ts is None:
-            try:
-                ts = os.path.getmtime(f)
-            except OSError:
+    newest = last_message_time(path)
+    if newest is None:
+        try:
+            newest = os.path.getmtime(path)
+        except OSError:
+            return None
+    for f in path.with_suffix("").glob("subagents/agent-*.jsonl"):
+        try:
+            # A message can't postdate its file's last write, so an older file
+            # can't hold a newer message: skip the scan.
+            if os.path.getmtime(f) <= newest:
                 continue
-        newest = ts if newest is None else max(newest, ts)
-    return None if newest is None else max(0.0, time.time() - newest)
+        except OSError:
+            continue
+        ts = last_message_time(f)
+        if ts is not None and ts > newest:
+            newest = ts
+    return max(0.0, time.time() - newest)
 
 
 def _worktree_main_repo(path_str: str) -> Optional[str]:
@@ -7817,7 +7829,13 @@ def _who_rows(args, registry: List[Dict], me: Optional[str]) -> List[WhoRow]:
             rows = [r for r in rows if os.path.realpath(r.repo) == my_repo]
     within = getattr(args, "within", 0) or 0
     if within:
-        rows = [r for r in rows if r.last_active_min is not None and r.last_active_min <= within]
+        # A busy session is active now, even when its last message is older: a
+        # long tool call writes nothing until it returns.
+        rows = [
+            r
+            for r in rows
+            if r.status == "busy" or (r.last_active_min is not None and r.last_active_min <= within)
+        ]
 
     def recency(r: WhoRow) -> float:
         return r.last_active_min if r.last_active_min is not None else float("inf")
