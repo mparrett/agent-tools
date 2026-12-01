@@ -7096,6 +7096,41 @@ def _seconds_since_write(path) -> Optional[float]:
         return None
 
 
+def _seconds_since_activity(path) -> Optional[float]:
+    """Seconds since the session's last message, in its transcript or its subagents'.
+
+    Not _seconds_since_write: Claude Code keeps appending untimestamped records
+    (`data-flow-records`) to a session nobody is using, so a session whose last
+    turn was a day ago can show a write from a minute ago. Subagents count because
+    a session waiting on one writes nothing to its own transcript until it
+    returns. A main transcript with no message at all (an archived-transcript
+    stub) falls back to its mtime; a subagent file with none counts for nothing,
+    since its mtime is the drift this measure exists to avoid.
+
+    It cannot see a tool call still running: nothing is written until it returns,
+    so a caller that knows the process is busy should say so itself.
+    """
+    path = Path(path)
+    newest = last_message_time(path)
+    if newest is None:
+        try:
+            newest = os.path.getmtime(path)
+        except OSError:
+            return None
+    for f in path.with_suffix("").glob("subagents/agent-*.jsonl"):
+        try:
+            # A message can't postdate its file's last write, so an older file
+            # can't hold a newer message: skip the scan.
+            if os.path.getmtime(f) <= newest:
+                continue
+        except OSError:
+            continue
+        ts = last_message_time(f)
+        if ts is not None and ts > newest:
+            newest = ts
+    return max(0.0, time.time() - newest)
+
+
 def _worktree_main_repo(path_str: str) -> Optional[str]:
     """Map a worktree path to its main checkout when the worktree is gone.
 
@@ -7720,7 +7755,7 @@ def _who_row(rec: Dict, base_dir: str, now_ms: float) -> WhoRow:
         tf = _tail_facts(transcript)
         model, last_prompt, waiting = tf.model, tf.last_prompt, tf.waiting
         touched = tf.touched[-_WHO_TOUCHED_MAX:]
-        secs = _seconds_since_write(transcript)
+        secs = _seconds_since_activity(transcript)
         last_active = int(secs / 60) if secs is not None else None
 
     launch_top, branch = _git_facts(cwd) if cwd else ("", "")
@@ -7794,7 +7829,13 @@ def _who_rows(args, registry: List[Dict], me: Optional[str]) -> List[WhoRow]:
             rows = [r for r in rows if os.path.realpath(r.repo) == my_repo]
     within = getattr(args, "within", 0) or 0
     if within:
-        rows = [r for r in rows if r.last_active_min is not None and r.last_active_min <= within]
+        # A busy session is active now, even when its last message is older: a
+        # long tool call writes nothing until it returns.
+        rows = [
+            r
+            for r in rows
+            if r.status == "busy" or (r.last_active_min is not None and r.last_active_min <= within)
+        ]
 
     def recency(r: WhoRow) -> float:
         return r.last_active_min if r.last_active_min is not None else float("inf")
@@ -8061,7 +8102,7 @@ class AgentRow:
     state: str  # what `claude agents` says: working, blocked, done, stopped; interactive has none
     status: str  # busy / idle / shell, for a live process
     started_at: str  # ISO, local time
-    last_active: str  # ISO, local time, from the transcript's last write
+    last_active: str  # ISO, local time, of the last message (subagents' included)
     idle_min: Optional[int]
     sent_at: str  # ISO, local time: when a person last sent this session a message
     sent_min: Optional[int]
@@ -8142,7 +8183,7 @@ def _agent_row(rec: Dict, base_dir: str) -> AgentRow:
                 cwd = e["cwd"]
                 branch = e.get("gitBranch") or ""
                 break
-        secs = _seconds_since_write(transcript)
+        secs = _seconds_since_activity(transcript)
         if secs is not None:
             idle = int(secs / 60)
             last_active = _local_iso(time.time() - secs, is_ms=False)
@@ -8295,7 +8336,7 @@ def agents_mode(args, console: Optional[Console]):
     elif args.sort == "start":
         rows.sort(key=lambda r: r.started_at, reverse=True)
     else:
-        # Live first, then by the transcript's last write, whoever made it.
+        # Live first, then by the last message, the session's or a subagent's.
         rows.sort(key=lambda r: (r.state in ("done", "stopped"), mins(r.idle_min)))
     if args.reverse:
         rows.reverse()
