@@ -1244,17 +1244,90 @@ def render_shells(claude_procs, as_json, force_color):
         )
 
 
-def render_trees(pids):
+# One line of macOS (Fred Hucht) pstree: tree glyphs, pid, user, command. psmisc's
+# Linux format doesn't match, and its lines pass through untouched.
+PSTREE_LINE = re.compile(r"^(?P<tree>[ |\\+=-]*[-=] )(?P<pid>\d+) (?P<user>\S+) (?P<cmd>.*)$")
+CLAUDE_VERSION = re.compile(r"/versions/(\d[\w.]*)")
+LANGUAGE_SERVER = re.compile(r"lang(uage)?-?server|\blsp\b|rust-analyzer|gopls|clangd", re.I)
+
+
+def tree_role(cmd):
+    """(label, style, detail) for one process in an orphan's tree.
+
+    The label says what the process is to Claude (background host, session, tool
+    shell, language server) so the line that is real work stands out; the detail
+    is the part of its command line worth reading.
+    """
+    version = CLAUDE_VERSION.search(cmd)
+    ver = f"v{version.group(1)}" if version else ""
+    home = str(Path.home())
+    if cmd in ("/sbin/launchd", "launchd") or cmd.startswith(("/sbin/init", "init ")):
+        return os.path.basename(cmd.split()[0]), "dim", ""
+    if "--bg-pty-host" in cmd:
+        return "bg host", "magenta", ver
+    if "--bg-spare" in cmd or "bg-spare" in cmd.split()[:2]:
+        return "bg session", "magenta", ver
+    if SHELL_SNAPSHOT_MARKER in cmd:
+        inner = shell_command(cmd)
+        return "tool shell", "blue", inner.replace(home, "~") if inner != cmd else ""
+    if " daemon run" in cmd or cmd.split()[:2] == ["claude", "agents"]:
+        return "daemon", "magenta", " ".join(cmd.split()[1:3])
+    if version or cmd.split()[0].endswith(("/claude", "MacOS/claude")) or cmd == "claude":
+        name = re.search(r"--name (\S+)", cmd)
+        resume = re.search(r"--resume \S*?([0-9a-f]{8})-[0-9a-f-]+(?:\.jsonl)?", cmd)
+        bits = [name.group(1) if name else "", f"resume {resume.group(1)}" if resume else "", ver]
+        return "session", "cyan", " · ".join(b for b in bits if b)
+    if LANGUAGE_SERVER.search(cmd):
+        return "lsp", "dim", cmd.replace(home, "~")
+    if cmd.startswith("(") and cmd.endswith(")"):
+        # ps parenthesizes a process whose arguments it can't read: usually one
+        # exiting, or a zombie its parent hasn't reaped.
+        return "exited?", "dim red", cmd
+    if cmd.split()[0] in ("sleep", "/bin/sleep"):
+        return "sleep", "yellow", " ".join(cmd.split()[1:])
+    return "", "bold green", cmd.replace(home, "~")
+
+
+def styled_tree(output, me=None):
+    """Rich Text for pstree's output, one labelled line per process."""
+    me = me or os.environ.get("USER", "")
+    out = Text()
+    for line in output.splitlines():
+        m = PSTREE_LINE.match(line)
+        if not m:
+            out.append(line + "\n")
+            continue
+        label, style, detail = tree_role(m["cmd"])
+        out.append(m["tree"], style="dim")
+        orphan = label == "bg host" or (label == "session" and "--bg-pty-host" in m["cmd"])
+        out.append(m["pid"], style="bold yellow" if orphan else "bold")
+        if m["user"] != me:
+            out.append(f" {m['user']}", style="dim")
+        if label:
+            out.append(f" {label}", style=style if style != "bold green" else "")
+        if detail:
+            out.append(f" {detail}", style="" if label else style)
+        out.append("\n")
+    return out
+
+
+def render_trees(pids, color=False):
     """Print `pstree -p` for each pid; returns the exit status.
 
     -p means "branches containing pid" on macOS (Fred Hucht's pstree, from Homebrew)
     and "show pids" on Linux (psmisc); both print the pid's subtree with pids, and
     the macOS form adds the ancestor chain, which is what shows who adopted it.
+
+    On a terminal (or with --color) each process is labelled by its role and its
+    line cropped to the width; otherwise pstree's own output passes through, for
+    scripts that read it.
     """
     pstree = shutil.which("pstree")
     if not pstree:
         print("claude-ps: --tree needs pstree (brew install pstree)", file=sys.stderr)
         return 1
+    console = Console(force_terminal=True if color else None, highlight=False)
+    styled = color or console.is_terminal
     status = 0
     for i, pid in enumerate(pids):
         if i:
@@ -1269,8 +1342,14 @@ def render_trees(pids):
             continue
         except PermissionError:
             pass
-        if subprocess.run([pstree, "-p", pid]).returncode:
+        if not styled:
+            if subprocess.run([pstree, "-p", pid]).returncode:
+                status = 1
+            continue
+        result = subprocess.run([pstree, "-w", "-p", pid], capture_output=True, text=True)
+        if result.returncode:
             status = 1
+        console.print(styled_tree(result.stdout), end="", no_wrap=True, overflow="ellipsis")
     return status
 
 
@@ -1278,7 +1357,7 @@ def main(argv=None):
     args = parse_args(argv)
     # Explicit pids need no discovery, and needn't be Claude processes at all.
     if args.tree:
-        sys.exit(render_trees(args.tree))
+        sys.exit(render_trees(args.tree, args.color))
     # Resolved once: shorten_cwd runs per row, and used to re-scan argv and the
     # environment for every process in the listing.
     prefixes = project_dir_prefixes(args.project_dir)
@@ -1319,7 +1398,7 @@ def main(argv=None):
         if not orphans:
             print("No orphaned Claude processes; pass PIDs to --tree for specific ones.")
             return
-        sys.exit(render_trees(orphans))
+        sys.exit(render_trees(orphans, args.color))
 
     tmux_map = get_tmux_tty_map()
     for p in procs:
