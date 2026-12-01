@@ -1722,6 +1722,7 @@ def test_info_show_summary_all_parse(monkeypatch):
     "argv,dest",
     [
         (["list", "-n", "7"], "count"),
+        (["messages", "-n", "7"], "count"),
         (["sessions", "-n", "7"], "count"),
         (["search", "widget", "-n", "7"], "count"),
         (["browse", "-n", "7"], "count"),
@@ -1732,6 +1733,47 @@ def test_info_show_summary_all_parse(monkeypatch):
 def test_dash_n_counts_rows_on_every_listing_command(monkeypatch, argv, dest):
     monkeypatch.setattr(sys, "argv", ["claude-ls", *argv])
     assert getattr(cl.parse_args(), dest) == 7
+
+
+def test_list_is_here_with_five_rows(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["claude-ls", "list"])
+    args = cl.parse_args()
+    assert args.count == 5 and args.dir is None and not args.deep
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["list", "-r", "user"],
+        ["list", "-n", "3", "--session-id=abc"],
+        ["--no-color", "list", "-c", "chess"],
+        ["list", "conv.jsonl"],
+        ["list", "-cchess"],
+        ["list", "-ruser"],
+    ],
+)
+def test_old_list_usage_points_at_messages(argv, capsys):
+    # `list` printed messages before it listed sessions; a call written for
+    # that gets the new command spelled out, not argparse's bare error.
+    with pytest.raises(SystemExit) as exc:
+        cl._old_list_usage(argv)
+    assert exc.value.code == 2
+    rest = argv[argv.index("list") + 1 :]
+    assert "claude-ls messages " + " ".join(rest) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["list"],
+        ["list", "-n", "3", "--deep"],
+        ["list", "-C", "~/src/app"],
+        ["search", "list", "-r", "1"],
+        ["-h", "list", "-r", "user"],
+    ],
+)
+def test_new_list_usage_passes(argv):
+    cl._old_list_usage(argv)
 
 
 @pytest.mark.parametrize(

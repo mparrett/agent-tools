@@ -7,13 +7,14 @@ Claude conversation log viewer and search tool.
 
 Quick start:
     ./claude-ls.py last              # show last assistant response (auto-detects project)
-    ./claude-ls.py list              # list recent messages from current project
+    ./claude-ls.py list              # recent sessions started in this dir
+    ./claude-ls.py messages          # recent messages from the latest of them
     ./claude-ls.py browse            # interactive browser
 
 Search:
     ./claude-ls.py search "query"    # find sessions containing text
     ./claude-ls.py search "bug" -C   # show matching context
-    ./claude-ls.py list -c chess     # find sessions by project/session name
+    ./claude-ls.py messages -c chess # find sessions by project/session name
 
 Run with --help or <command> --help for full options.
 """
@@ -146,6 +147,7 @@ def to_negative_index(pos: int, total: int) -> int:
 KNOWN_MODES = frozenset(
     {
         "list",
+        "messages",
         "get",
         "select",
         "browse",
@@ -217,8 +219,8 @@ common:  info <id> · search <text> · last · resume <id>
 
 modes by intent:
   one session     info (aka show, summary) · get · export · resume · lineage
-  find sessions   search · sessions · here (aka find) · pending · who · agents (search)
-  browse          browse · select · list · last
+  find sessions   list · search · sessions · here (aka find) · pending · who · agents (search)
+  browse          browse · select · messages · last
   reports         activity · resolve"""
 
 
@@ -265,6 +267,80 @@ def _agents_options(parser: argparse.ArgumentParser, suppress: bool = False) -> 
     parser.add_argument(
         "--json", action="store_true", default=d(False), help="Output as JSON, one object per agent"
     )
+
+
+def _here_options(parser: argparse.ArgumentParser, count: int) -> None:
+    """The options `here` and `list` share; only the default count differs."""
+    parser.add_argument(
+        "--count", "-n", type=int, default=count, help=f"Max sessions to show (default: {count})"
+    )
+    parser.add_argument(
+        "--dir",
+        "-C",
+        type=str,
+        default=None,
+        help="Look up this directory instead of the current one",
+    )
+    parser.add_argument(
+        "--codex",
+        action="store_true",
+        default=os.environ.get("CLAUDE_LS_CODEX", "") not in ("", "0"),
+        help="Also resolve OpenAI Codex CLI rollouts from ~/.codex/sessions "
+        "(or set CLAUDE_LS_CODEX=1). Off by default, matching `sessions --codex`",
+    )
+    parser.add_argument(
+        "--sort",
+        choices=SESSION_SORT_KEYS,
+        default=SESSION_SORT_DEFAULT,
+        help=SESSION_SORT_HELP,
+    )
+    parser.add_argument(
+        "--deep",
+        action="store_true",
+        help=(
+            "Also scan session histories for ones that did work here (recorded cwd "
+            "or a file edited under this repo/dir) but started elsewhere "
+            f"(up to {HERE_DEEP_SCAN_LIMIT} newest sessions per project; slower)"
+        ),
+    )
+
+
+_OLD_LIST_FLAGS = {"-c", "--contains", "-r", "--role", "-s", "--session-id"}
+
+
+def _mode_index(argv) -> Optional[int]:
+    """Where the mode sits in argv: past global flags and --base-dir's value.
+    None for a help request, which argparse answers whatever follows it."""
+    i = 0
+    while i < len(argv):
+        if argv[i] in ("-h", "--help"):
+            return None
+        if argv[i] == "--base-dir":
+            i += 2
+        elif argv[i].startswith("-"):
+            i += 1
+        else:
+            return i
+    return None
+
+
+def _old_list_usage(argv) -> None:
+    """`list` printed messages until it became the session list. A call written
+    for the old meaning (a message flag, or a .jsonl path) gets pointed at
+    `messages` rather than at argparse's bare "unrecognized arguments"."""
+    i = _mode_index(argv)
+    if i is None or argv[i] != "list":
+        return
+    rest = argv[i + 1 :]
+    # --flag=value and -fvalue both carry the flag in their head.
+    flags = {tok.split("=", 1)[0] if tok.startswith("--") else tok[:2] for tok in rest}
+    if flags & _OLD_LIST_FLAGS or any(tok.endswith(".jsonl") for tok in rest):
+        print(
+            "claude-ls: `list` now lists sessions; for messages run "
+            + shlex.join(["claude-ls", "messages", *rest]),
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
 
 def _did_you_mean(argv) -> None:
@@ -317,37 +393,37 @@ def parse_args():
 
     subparsers = parser.add_subparsers(dest="mode", metavar="<mode>", help="Available modes")
 
-    # List mode
-    list_parser = subparsers.add_parser("list", help="List recent messages with indices")
-    list_parser.add_argument(
+    # Messages mode (was `list` until that name went to sessions)
+    messages_parser = subparsers.add_parser("messages", help="List recent messages with indices")
+    messages_parser.add_argument(
         "--count", "-n", type=int, default=10, help="Number of messages to show (default: 10)"
     )
-    list_parser.add_argument(
+    messages_parser.add_argument(
         "--role",
         "-r",
         choices=["user", "assistant", "all"],
         default="all",
         help="Filter by message role (default: all)",
     )
-    list_parser.add_argument(
+    messages_parser.add_argument(
         "--session-id",
         "-s",
         type=str,
         help="Specific session ID (default: auto-detect most recent)",
     )
-    list_parser.add_argument(
+    messages_parser.add_argument(
         "--contains",
         "-c",
         type=str,
         help="List sessions containing this substring (case insensitive)",
     )
-    list_parser.add_argument(
+    messages_parser.add_argument(
         "--sort",
         choices=SESSION_SORT_KEYS,
         default=SESSION_SORT_DEFAULT,
         help=f"With --contains -- {SESSION_SORT_HELP}",
     )
-    list_parser.add_argument(
+    messages_parser.add_argument(
         "file", nargs="?", help="Conversation file (.jsonl) - optional if in project dir"
     )
 
@@ -716,38 +792,15 @@ def parse_args():
         aliases=["find"],
         help="Show sessions anchored to the current dir (checks the source repo for worktrees)",
     )
-    here_parser.add_argument(
-        "--count", "-n", type=int, default=10, help="Max sessions to show (default: 10)"
+    _here_options(here_parser, count=10)
+
+    # `list` is the name people reach for; it is `here` with a shorter default.
+    # It used to list messages, which `messages` now does (see _old_list_usage).
+    list_parser = subparsers.add_parser(
+        "list",
+        help="Recent sessions started in the current dir: `here` with -n 5",
     )
-    here_parser.add_argument(
-        "--dir",
-        "-C",
-        type=str,
-        default=None,
-        help="Look up this directory instead of the current one",
-    )
-    here_parser.add_argument(
-        "--codex",
-        action="store_true",
-        default=os.environ.get("CLAUDE_LS_CODEX", "") not in ("", "0"),
-        help="Also resolve OpenAI Codex CLI rollouts from ~/.codex/sessions "
-        "(or set CLAUDE_LS_CODEX=1). Off by default, matching `sessions --codex`",
-    )
-    here_parser.add_argument(
-        "--sort",
-        choices=SESSION_SORT_KEYS,
-        default=SESSION_SORT_DEFAULT,
-        help=SESSION_SORT_HELP,
-    )
-    here_parser.add_argument(
-        "--deep",
-        action="store_true",
-        help=(
-            "Also scan session histories for ones that did work here (recorded cwd "
-            "or a file edited under this repo/dir) but started elsewhere "
-            f"(up to {HERE_DEEP_SCAN_LIMIT} newest sessions per project; slower)"
-        ),
-    )
+    _here_options(list_parser, count=5)
 
     # Info mode (the canonical session card; `show`/`summary` are aliases)
     info_parser = subparsers.add_parser(
@@ -952,6 +1005,7 @@ def parse_args():
     )
 
     _did_you_mean(sys.argv[1:])
+    _old_list_usage(sys.argv[1:])
     return parser.parse_args()
 
 
@@ -9665,7 +9719,7 @@ def main():
     console = None if args.no_color else Console(width=width)
 
     # Route to appropriate mode
-    if args.mode == "list":
+    if args.mode == "messages":
         list_messages(args, console)
     elif args.mode == "get":
         get_message(args, console)
@@ -9683,7 +9737,7 @@ def main():
         export_mode(args, console)
     elif args.mode == "sessions":
         sessions_mode(args, console)
-    elif args.mode in ("here", "find"):
+    elif args.mode in ("here", "find", "list"):
         here_mode(args, console)
     elif args.mode in ("info", "show", "summary"):
         summary_mode(args, console)

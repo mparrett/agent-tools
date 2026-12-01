@@ -10,7 +10,8 @@ CLI viewer, search, and resume tool for Claude Code session logs.
 ./claude-ls.py last              # last assistant response (auto-detects project)
 ./claude-ls.py last --json        # same, as JSON (last_text + recent messages)
 ./claude-ls.py last --cwd ~/p/foo # resolve another directory's session, not the CWD
-./claude-ls.py list              # recent messages from the current project
+./claude-ls.py list              # recent sessions started in this dir (`here -n 5`)
+./claude-ls.py messages          # recent messages from the latest of them
 ./claude-ls.py browse            # interactive browser
 ```
 
@@ -28,7 +29,7 @@ selected `--role` (default `assistant`), so it is assistant-only unless you pass
 ./claude-ls.py search "bug" -C   # show matching context
 ./claude-ls.py search "bug" -r 1 # resume the 1st result (or -r <id-substring>)
 ./claude-ls.py search "bug" --with-names  # add each session's name
-./claude-ls.py list -c chess     # find sessions by project/session name
+./claude-ls.py messages -c chess # find sessions by project/session name
 ```
 
 Results are numbered, so after a search you can up-arrow, append `-r <#>`, and
@@ -70,14 +71,14 @@ cautions and proceeds — a transcript is equally warm right after you quit.
 ### `-n` means rows
 
 `-n` is the count of *rows this command lists* — sessions, results, matches — on
-`list`, `sessions`, `search`, `browse`, `here` and `pending`. Commands that count
+`list`, `messages`, `sessions`, `search`, `browse`, `here` and `pending`. Commands that count
 something else spell it out: `last --turns`, `get --tail`. `resume` prints by
 default and takes `--exec` to run; `--dry-run`, once its print flag (and before
 that `-n`, which read as a count and silently consumed nothing), is still accepted.
 
 ### `--sort` picks which timestamp
 
-`sessions`, `here` and `list --contains` order newest-first by the last message in
+`sessions`, `here`, `list` and `messages --contains` order newest-first by the last message in
 the transcript. They used to order by file mtime, which is not when the
 conversation last moved: sidecar records get appended to finished transcripts, so
 a file can be touched long after its final turn. Of the 12 most-recently-touched
