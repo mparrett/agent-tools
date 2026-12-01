@@ -4936,3 +4936,92 @@ def test_findings_twin_group_reports_each_fork_once():
         ("cccc3333", "aaaa1111"),
     ]
     assert "shares history with aaaa1111" in found[1]["detail"]
+
+
+def _titled(path, *titles, filler=0):
+    """A session with a widget match, then title records in order, then filler."""
+    lines = [
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"find widget here"}]}}'
+    ]
+    for kind, value in titles:
+        key = "customTitle" if kind == "custom-title" else "aiTitle"
+        lines.append(json.dumps({"type": kind, key: value, "sessionId": "s"}))
+    lines += [json.dumps({"type": "progress", "pad": "p" * 1000})] * filler
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_session_name_prefers_a_rename_over_a_later_ai_title(tmp_path):
+    s = _titled(
+        tmp_path / "s.jsonl",
+        ("ai-title", "Old auto title"),
+        ("custom-title", "my rename"),
+        ("ai-title", "Newer auto title"),
+    )
+    assert cl.session_name(s) == "my rename"
+
+
+def test_session_name_falls_back_to_the_latest_ai_title(tmp_path):
+    s = _titled(tmp_path / "s.jsonl", ("ai-title", "first"), ("ai-title", "latest"))
+    assert cl.session_name(s) == "latest"
+    assert cl.session_name(_titled(tmp_path / "n.jsonl")) == ""
+    assert cl.session_name(tmp_path / "missing.jsonl") == ""
+
+
+def test_session_name_reads_back_across_chunks(tmp_path):
+    # ~200 KB after the title: three chunks back, with lines split at the seams.
+    s = _titled(tmp_path / "s.jsonl", ("custom-title", "far back"), filler=200)
+    assert s.stat().st_size > 3 * cl._NAME_CHUNK
+    assert cl.session_name(s) == "far back"
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_search_with_names_puts_the_name_before_the_snippet(tmp_path, capsys):
+    base = tmp_path / "projects"
+    proj = base / "-proj"
+    proj.mkdir(parents=True)
+    _titled(proj / "aaaa1111.jsonl", ("ai-title", "Auto"), ("custom-title", "Widget " + "x" * 40))
+
+    cl.search_content_mode(_search_args(base), None)
+    before = capsys.readouterr().out
+    cl.search_content_mode(_search_args(base, with_names=False), None)
+    assert capsys.readouterr().out == before  # flag off: today's output
+    assert "Widget" not in before.split("\n")[0].split("find")[0]
+
+    cl.search_content_mode(_search_args(base, with_names=True), None)
+    row = capsys.readouterr().out.split("\n")[0]
+    name = "Widget " + "x" * 22 + "…"  # trimmed to 30
+    assert f"proj  {name}  " in row and row.index(name) < row.index("find widget")
+
+    cl.search_content_mode(_search_args(base, with_names=True, show_context=True), None)
+    assert f"(proj)  {name}  " in capsys.readouterr().out
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_search_with_names_leaves_an_untitled_row_unchanged(tmp_path, capsys):
+    base = tmp_path / "projects"
+    proj = base / "-proj"
+    proj.mkdir(parents=True)
+    _titled(proj / "aaaa1111.jsonl")
+    cl.search_content_mode(_search_args(base), None)
+    plain = capsys.readouterr().out
+    cl.search_content_mode(_search_args(base, with_names=True), None)
+    assert capsys.readouterr().out == plain
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_search_with_names_names_a_subagent_hit_by_its_session(tmp_path, capsys):
+    base = tmp_path / "projects"
+    proj = base / "-proj"
+    proj.mkdir(parents=True)
+    sid = "aaaa1111-0000-0000-0000-000000000000"
+    (proj / f"{sid}.jsonl").write_text(
+        json.dumps({"type": "custom-title", "customTitle": "parent rename", "sessionId": sid})
+        + "\n"
+    )
+    sub = proj / sid / "subagents"
+    sub.mkdir(parents=True)
+    _titled(sub / "agent-x1.jsonl")
+    cl.search_content_mode(_search_args(base, with_names=True), None)
+    row = capsys.readouterr().out.split("\n")[0]
+    assert "subagent of aaaa1111" in row and "parent rename" in row

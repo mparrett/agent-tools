@@ -27,6 +27,7 @@ selected `--role` (default `assistant`), so it is assistant-only unless you pass
 ./claude-ls.py search "query"    # find sessions containing text
 ./claude-ls.py search "bug" -C   # show matching context
 ./claude-ls.py search "bug" -r 1 # resume the 1st result (or -r <id-substring>)
+./claude-ls.py search "bug" --with-names  # add each session's name
 ./claude-ls.py list -c chess     # find sessions by project/session name
 ```
 
@@ -34,6 +35,11 @@ Results are numbered, so after a search you can up-arrow, append `-r <#>`, and
 resume that row — or pass a session-id substring. It hands off to `claude -r`
 with the same double-drive check as `resume`; add `-f`/`--force` to skip that
 check and resume anyway.
+
+`--with-names` puts each session's name, trimmed to 30 characters, between the
+project and the snippet: its `/rename` title, else Claude Code's own title. It
+reads the end of each shown transcript, so it is off by default and plain search
+costs what it did.
 
 A hit inside a subagent's transcript is listed under its session's project and
 marked `⎇ subagent of <id>`; `-r` on that row resumes the session, since a
