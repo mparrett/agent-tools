@@ -4034,8 +4034,9 @@ def search_content_mode(args, console: Optional[Console]):
         owner = subagent_owner(sess)
         sub_note = f"  ⎇ subagent of {owner.stem[:8]}" if owner else ""
         # Only shown rows are read, and only with the flag, so plain search
-        # costs what it did.
-        name = _trim_name(session_name(sess)) if with_names else ""
+        # costs what it did. A subagent's transcript has no titles; the row
+        # stands for its session, so the name is the session's.
+        name = _trim_name(session_name(owner or sess)) if with_names else ""
         if force_context:
             # Expanded: full id, working dir, where edits/PRs landed, all snippets.
             working_dir = project_folder_to_cwd(proj.name)

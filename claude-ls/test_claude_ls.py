@@ -5007,3 +5007,21 @@ def test_search_with_names_leaves_an_untitled_row_unchanged(tmp_path, capsys):
     plain = capsys.readouterr().out
     cl.search_content_mode(_search_args(base, with_names=True), None)
     assert capsys.readouterr().out == plain
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_search_with_names_names_a_subagent_hit_by_its_session(tmp_path, capsys):
+    base = tmp_path / "projects"
+    proj = base / "-proj"
+    proj.mkdir(parents=True)
+    sid = "aaaa1111-0000-0000-0000-000000000000"
+    (proj / f"{sid}.jsonl").write_text(
+        json.dumps({"type": "custom-title", "customTitle": "parent rename", "sessionId": sid})
+        + "\n"
+    )
+    sub = proj / sid / "subagents"
+    sub.mkdir(parents=True)
+    _titled(sub / "agent-x1.jsonl")
+    cl.search_content_mode(_search_args(base, with_names=True), None)
+    row = capsys.readouterr().out.split("\n")[0]
+    assert "subagent of aaaa1111" in row and "parent rename" in row
