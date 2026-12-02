@@ -5141,9 +5141,32 @@ def test_search_folds_a_sessions_subagent_hits_into_one_row(tmp_path, capsys):
     (row,) = [r for r in out.splitlines() if _LIN["root"][:8] in r]
     assert "⎇ +3 subagents  root says hi" in row
 
+    # -C tags each folded agent's snippet with its id; -v lists its transcript.
+    cl.search_content_mode(
+        _search_args(base, query=["says"], show_context=True, verbose=True, max_matches=9), None
+    )
+    out = capsys.readouterr().out
+    assert "[user] root says hi" in out and "[asst ⎇a2b2c3d4] agent 2 says" in out
+    assert "subagents/agent-a2b2c3d4e5f6a7b8c.jsonl" in out
+
     cl.search_content_mode(_search_args(base, query=["says"], count=20, subagents=True), None)
     unfolded = capsys.readouterr().out
     assert unfolded.count(f"subagent of {_LIN['root'][:8]}") >= 3
+
+
+def test_fold_ignores_a_session_written_outside_the_date_window(tmp_path):
+    proj = tmp_path / "-p"
+    proj.mkdir()
+    live = proj / "live.jsonl"
+    live.write_text("{}\n")
+    os.utime(live, (500.0, 500.0))
+    agent = proj / "live" / "subagents" / "agent-y1.jsonl"
+    agent.parent.mkdir(parents=True)
+    agent.write_text("{}\n")
+    ((_, _, latest, _),) = cl._fold_subagent_hits([(proj, agent, 30.0)], until_epoch=100.0)
+    assert latest == 30.0
+    ((_, _, latest, _),) = cl._fold_subagent_hits([(proj, agent, 30.0)])
+    assert latest == 500.0
 
 
 @pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
