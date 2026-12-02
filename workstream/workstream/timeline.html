@@ -442,7 +442,7 @@ function legend() {
     [m(K.bar({ x0: 1, x1: 25, cy: 8, h: 10, color: ink, style: 'outline' })), 'ancillary session'],
     [m(K.subStrip({ x0: 1, x1: 25, y: 6, color: ink })), 'subagent (parent\'s hue)'],
     [m(K.liveDot({ cx: 8, cy: 8 })), 'live', 16],
-    [m(K.promptTick({ x: 8, cy: 8, h: 8 })), 'prompt', 16],
+    ...(axisSet.prompts === 'on' ? [[m(K.promptTick({ x: 8, cy: 8, h: 8 })), 'prompt', 16]] : []),
     [m(K.chevron({ x: 8, cy: 12, h: 4 })), 'latest lifecycle event (compaction, resume)', 16],
     ['<rect x="1" y="6" width="24" height="3" rx="1.5" fill="var(--claim)"/>', 'canonical claim'],
     ['<line x1="8" x2="8" y1="14" y2="4" stroke="var(--message)" stroke-width="1.5"/><circle cx="8" cy="14" r="2.5" fill="var(--message)"/>', 'message', 16],
@@ -522,7 +522,7 @@ function init() {
   window.onhashchange = () => select(selFromHash());
   $('tools').checked = state.tools;
   TimelineKit.axisControls($('axis-controls'), axisSet, () => render());
-  TimelineKit.markControls($('axis-controls'), axisSet, () => { state.keepScroll = true; render(); });
+  TimelineKit.markControls($('axis-controls'), axisSet, () => { state.keepScroll = true; render(); legend(); });
   $('tools').onchange = (e) => { state.tools = store.tools = e.target.checked; save(); state.keepScroll = true; render(); };
   $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
   $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };

@@ -68,8 +68,9 @@ const TimelineKit = (() => {
   const liveDot = ({cx, cy}) => ({tag: "circle", attrs: {cx, cy, r: 4, class: "tk-live"}});
   // A prompt a person typed: a tick standing proud of the bar.
   const promptTick = ({x, cy, h = BAR_H}) => ({tag: "rect", attrs: {x: x - 1, y: cy - h / 2 - 3, width: 2, height: h + 6, class: "tk-prompt"}});
-  // Compaction or resume: a chevron over the bar, leaving the diamond to mean frontier.
-  const chevron = ({x, cy, h = BAR_H}) => ({tag: "path", attrs: {d: `M${x - 4},${cy - h / 2 - 8} l4,5 l4,-5`, class: "tk-chevron"}});
+  // Compaction or resume: a chevron just over the bar, leaving the diamond to mean
+  // frontier. It ends a pixel above the bar, low enough to stay off the row's top edge.
+  const chevron = ({x, cy, h = BAR_H}) => ({tag: "path", attrs: {d: `M${x - 4},${cy - h / 2 - 6} l4,5 l4,-5`, class: "tk-chevron"}});
   // A PR: filled once settled (merged or closed), a ring while open, so state doesn't
   // rest on color alone.
   function prMark({cx, cy, color, settled}) {
@@ -314,7 +315,9 @@ const TimelineKit = (() => {
     ]);
   }
 
-  // The mark layers both pages share: prompt ticks, for now.
+  // Toggles for optional mark layers: prompt ticks, for now. Only workstream draws
+  // prompt ticks, so only its page shows this; the setting is a kit one so a page that
+  // adopts the ticks later shares the choice.
   function markControls(host, settings, onChange) {
     controlGroup(host, settings, onChange, "prompts", "prompts", [
       ["on", "on", "a tick at each prompt a person typed"],

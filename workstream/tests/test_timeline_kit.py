@@ -285,8 +285,10 @@ def test_marks_take_the_kit_shapes_and_prompts_toggle(real_cache):
         assert merged.get_attribute("fill") == "var(--merged)"
         assert ring.get_attribute("fill") == "var(--tk-panel)"
         assert page.locator(".scroll .tk-prompt").count() == 1
+        assert page.locator("#legend .tk-prompt").count() == 1
         page.click("#tk-prompts button[data-value='off']")
         assert page.locator(".scroll .tk-prompt").count() == 0
+        assert page.locator("#legend .tk-prompt").count() == 0
         assert page.evaluate("localStorage.getItem('timeline-kit-prompts')") == "off"
         assert page.errors == []
     finally:
