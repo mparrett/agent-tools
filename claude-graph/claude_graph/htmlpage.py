@@ -1067,7 +1067,8 @@ function paintPresets() {
 function zoomToDays(days) {
   const wrap = document.getElementById("chartwrap");
   const start = Math.max(t0, t1 - days * 864e5);
-  const gaps = sc.gaps.filter(([a, b]) => a >= start && b <= t1);
+  // Clip rather than filter: a gap that straddles `start` still squeezes its in-window part.
+  const gaps = sc.gaps.filter(([a, b]) => b > start && a < t1).map(([a, b]) => [Math.max(a, start), Math.min(b, t1)]);
   pxPerHour = TimelineKit.fitPxPerHour({t0: start, t1, gaps, room: wrap.clientWidth - LEFT - RIGHT, min: 2, max: 400});
   zoomed = true;
   rescale();
@@ -1078,6 +1079,8 @@ function zoomToDays(days) {
   paintPresets();
 }
 for (const b of document.querySelectorAll("#zpresets button")) b.addEventListener("click", () => zoomToDays(+b.dataset.days));
+// The fit was for the old width, so a resize leaves the view no longer spanning the preset.
+window.addEventListener("resize", () => { if (zoomPreset) { zoomPreset = 0; paintPresets(); } });
 document.getElementById("help").addEventListener("click", () => document.getElementById("guide").showModal());
 document.querySelector("#guide .gclose").addEventListener("click", () => document.getElementById("guide").close());
 // A click on the backdrop lands on the dialog element itself, outside its content.
