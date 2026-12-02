@@ -658,6 +658,12 @@ def parse_args():
         help="Don't derive/show where edits & PRs actually landed (faster)",
     )
     search_parser.add_argument(
+        "--include-self",
+        action="store_true",
+        help="Keep the session running this search (default: left out, since "
+        "the query it just ran always matches it)",
+    )
+    search_parser.add_argument(
         "--subagents",
         action="store_true",
         help="List each subagent transcript that matches as its own row "
@@ -4082,8 +4088,20 @@ def search_content_mode(args, console: Optional[Console]):
         include_codex=getattr(args, "codex", False),
     )
 
+    # Run from inside a Claude session, the search's own command line puts the
+    # query in that session's transcript, so the caller is always the newest hit.
+    # Claude Code exports the id to the shells it spawns; claude-down leaves
+    # itself out of its fleet the same way.
+    self_sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    left_out_self = False
+    if self_sid and not getattr(args, "include_self", False):
+        kept = [m for m in matches if (subagent_owner(m[1]) or m[1]).stem != self_sid]
+        left_out_self = len(kept) < len(matches)
+        matches = kept
+
     if not matches:
-        print(f"No sessions found containing '{query}'")
+        note = " but this one (--include-self to list it)" if left_out_self else ""
+        print(f"No sessions found containing '{query}'{note}")
         # A resume that found nothing is a failure, not a no-op — make it
         # detectable in scripts (`search … -r 1`).
         sys.exit(1 if getattr(args, "resume", None) is not None else 0)
@@ -4339,6 +4357,8 @@ def search_content_mode(args, console: Optional[Console]):
         hints.append("-C for full snippets")
     if shown:
         hints.append("-r <#> to resume")
+    if left_out_self:
+        hints.append("this session left out (--include-self)")
     if hints:
         footer += " — " + " · ".join(hints)
     # Below the rows, not above: a script reading the first line expects a row.
