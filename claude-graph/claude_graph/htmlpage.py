@@ -150,6 +150,21 @@ g.lit { opacity: 1; }
 g.lit .seg { stroke: var(--sel); stroke-width: 2; }
 .fdiamond { stroke: var(--panel); stroke-width: 1.5; cursor: pointer; }
 .fdiamond.dim { opacity: .3; }
+/* A folded project: its sessions share the header's lane in a translucent fill, so
+   stretches where several ran at once stack darker. Role outlines don't apply here. */
+g.folded .seg { fill-opacity: .38; }
+#frontier .ffold { flex: none; display: inline-flex; align-items: center; color: var(--muted);
+  background: none; border: 0; padding: 0; cursor: pointer; }
+#frontier .ffold svg, #frontier .ffoldall svg { width: 8px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#frontier .fgh .ffold:hover, #frontier .fgh .fchip.ftoggle:hover { color: var(--fg); }
+#frontier .fgh .fchip.ftoggle { cursor: pointer; font: inherit; font-size: var(--tk-fs-xs); }
+#frontier .ffoldall { font: inherit; font-size: var(--tk-fs-xs); color: var(--muted); background: none; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; line-height: 16px; display: inline-flex;
+  align-items: center; gap: 3px; white-space: nowrap; }
+/* With fold all in the header there is no room for the word "frontier"; » stays. */
+#frontier .fh.folding .fword { display: none; }
+#frontier .ffoldall:hover { color: var(--fg); }
+#frontier .fhr { display: inline-flex; gap: 4px; }
 /* ◇: a session whose pane was /cleared into a newer one, so not on the frontier. */
 .fdiamond.hollow { fill: var(--bg); stroke-width: 1.6; }
 /* Collapsed, and on a phone, the chip shrinks to its dot. */
@@ -298,6 +313,7 @@ __KIT_CSS__
     <li><b>recent</b>: one row per pane chain (a session plus everything <code>/clear</code>ed from it), newest first. There are usually more chains than lanes, because a freed lane gets reused.</li>
     <li><b>project</b>: the same chains grouped by project; the project touched most recently comes first.</li>
     <li><b>align</b> (in recent and project): gives each row its own chart lane, in the column's order, so rows sit level with their bars. The chart gets taller.</li>
+    <li><b>Folding</b> (project with align on): click a project's chip or its ▾ to fold its rows into the project's own row. Every bar keeps its place in time, drawn translucent, so stretches where several sessions ran at once come out darker; hover the row to list the sessions active at that moment. The project keeps one ◆, on its newest session. <b>▾ all</b> in the column's header folds every project, and <b>▸ all</b> unfolds them. Turning align off unfolds the chart and remembers what was folded.</li>
     <li>Tap a row for its prompt. A session the column lists ends in a ◆ in the chart instead of an id pill; click the ◆ to show the pill. <b>»</b> collapses the column.</li>
   </ul>
   <h3>Ids, zoom, filters</h3>
@@ -311,7 +327,7 @@ __KIT_CSS__
     <li>Pan: drag the chart with the mouse, sideways through time or up and down through lanes. A press that barely moves is still a click.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle, over and ends settings are remembered in this browser. The theme, idle, over and ends are shared with the <code>workstream timeline</code> page.</p>
+  <p class="meta">The theme, frontier mode, align, folded projects, links, rows, wakes, idle, over and ends settings are remembered in this browser. The theme, idle, over and ends are shared with the <code>workstream timeline</code> page.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -580,6 +596,7 @@ function drawChart() {
     for (const m of members) if (m !== newest) superseded.add(m.id);
     for (let i = 1; i < members.length; i++) {
       const a = members[i - 1], b = members[i];
+      if (a.folded || b.folded) continue;  // one row: there is no lane to hop between
       const ya = laneY(a.lane) + LANE_H / 2, yb = laneY(b.lane) + LANE_H / 2;
       const xa = x(a.vis[a.vis.length - 1][1]), xb = x(b.vis[0][0]);
       const hop = kitEl(TimelineKit.lineage({xa, ya, xb, yb}));
@@ -601,6 +618,9 @@ function drawChart() {
   if (!frontierCollapsed && frontierMode !== "lanes") {
     for (const e of frontierEntries()) marked.add(e.session);
   }
+  // A folded project keeps a single ◆, on its newest session; its other rows are gone.
+  const foldNewest = new Set();
+  for (const sl of slots || []) if (sl.header && sl.folded) foldNewest.add(sl.es[0].session);
   for (const ls of byLane.values()) {
     ls.sort((a, b) => a.vis[0][0] - b.vis[0][0]);
     ls.forEach((s, i) => {
@@ -624,12 +644,13 @@ function drawChart() {
   for (const s of shown) {
     const y = laneY(s.lane) + LANE_H / 2;
     const off = !matches(s) || (focus && !focus.has(s.id));
-    const grp = el("svg:g", {class: (off ? "dim" : "") + (s.id === selected ? " chosen" : ""), "data-sid": s.id});
+    const grp = el("svg:g", {class: (off ? "dim" : "") + (s.id === selected ? " chosen" : "") + (s.folded ? " folded" : ""), "data-sid": s.id});
     const first = s.vis[0][0], last = s.vis[s.vis.length - 1][1];
-    grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
+    // Folded, the idle lines would merge into one solid line that says nothing.
+    if (!s.folded) grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
     for (const [a, b] of s.vis) {
       const r = kitEl(TimelineKit.bar({x0: x(a), x1: x(b), cy: y, h: BAR_H, color: color.get(s.project || "?")}), {class: "seg", "data-id": s.id});
-      r.addEventListener("mousemove", ev => tip(ev, s));
+      r.addEventListener("mousemove", ev => (s.folded ? foldTip(ev, s.project || "?") : tip(ev, s)));
       r.addEventListener("mouseleave", () => tip(null));
       r.addEventListener("click", () => select(s.id));
       grp.append(r);
@@ -642,18 +663,19 @@ function drawChart() {
     }
     // In a sorted frontier mode every session ends in a diamond: ◆ on the frontier,
     // ◇ superseded (its pane moved on), matching the CLI timeline's gutter marks.
-    const hollow = !marked.has(s.id) && superseded.has(s.id) && !frontierCollapsed && frontierMode !== "lanes";
-    if ((marked.has(s.id) || hollow) && !chartOpen.has(s.id)) {
+    const hollow = !marked.has(s.id) && superseded.has(s.id) && !frontierCollapsed && frontierMode !== "lanes" && !s.folded;
+    const onFrontier = s.folded ? foldNewest.has(s.id) : marked.has(s.id);
+    if ((onFrontier || hollow) && !chartOpen.has(s.id)) {
       const cx = x(last) + 9, c = color.get(s.project || "?");
       const d = el("svg:path", {d: `M${cx},${y - 6} L${cx + 6},${y} L${cx},${y + 6} L${cx - 6},${y} Z`,
-        fill: c, class: "fdiamond" + (hollow ? " hollow" : "") + (off ? " dim" : "")});
+        fill: c, class: "fdiamond" + (hollow ? " hollow" : "") + (off ? " dim" : ""), "data-fsid": s.id});
       if (hollow) d.style.stroke = c;
       d.append(el("svg:title", {}, s.id + (hollow ? " · superseded: its pane was /cleared into a newer session" : " · on the frontier") + " (click to show and copy the id)"));
       d.addEventListener("click", ev => pillClick(s.id, ev, chartOpen, drawChart));
       pillLayer.append(d);
-    } else if (labelRoom.get(s.id) || s.id === selected || chartOpen.has(s.id)) {
+    } else if ((labelRoom.get(s.id) && !s.folded) || s.id === selected || chartOpen.has(s.id)) {
       const txt = pillText(s.id, chartOpen.has(s.id));
-      const pill = el("svg:g", {class: "pill" + (off ? " dim" : "")});
+      const pill = el("svg:g", {class: "pill" + (off ? " dim" : ""), "data-fsid": s.id});
       pill.append(el("svg:title", {}, s.id + " (click to toggle and copy)"),
         el("svg:rect", {x: x(last) + 4, y: y - 7, width: txt.length * 6.1 + 10, height: 14, rx: 7}),
         el("svg:text", {x: x(last) + 9, y: y + 3.5}, txt));
@@ -754,6 +776,57 @@ function setFrontierMode(m) {
 const ALIGN_KEY = "claude-graph-frontier-align";
 let alignLanes = true;
 try { alignLanes = localStorage.getItem(ALIGN_KEY) !== "off"; } catch (e) { /* storage blocked */ }
+// Folded projects (project mode with align on): a folded project's sessions all draw
+// on its header's lane and its frontier rows go. Kept while align is off, so turning
+// align back on restores them; remembered in this browser.
+const FOLD_KEY = "claude-graph-folded";
+const folded = new Set();
+try { for (const p of JSON.parse(localStorage.getItem(FOLD_KEY) || "[]")) folded.add(String(p)); } catch (e) { /* storage blocked or junk */ }
+const canFold = () => !!slots && frontierMode === "project";
+function setFolded(ps, on) {
+  for (const p of ps) on ? folded.add(p) : folded.delete(p);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (e) { /* storage blocked */ }
+  const before = flipSnapshot();
+  relayout();
+  redraw();
+  flipPlay(before);
+}
+// Fold and unfold slide bars and rows from where they were (first, last, invert,
+// play), so it reads as the rows gathering into one rather than a redraw.
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function flipSnapshot() {
+  const ys = new Map();
+  for (const s of shown) ys.set("s:" + s.id, laneY(s.lane));
+  (slots || []).forEach((sl, i) => {
+    if (sl.header) ys.set("h:" + sl.header, laneY(i));
+    else if (sl.e) ys.set("c:" + sl.e.chain, laneY(i));
+  });
+  return ys;
+}
+function flipPlay(before) {
+  if (reduceMotion) return;
+  const moves = [];
+  const from = (key, fallback) => (before.has(key) ? before.get(key) : before.get(fallback));
+  for (const s of shown) {
+    const old = from("s:" + s.id), now = laneY(s.lane);
+    if (old === undefined || old === now) continue;
+    for (const n of svg.querySelectorAll(`[data-sid="${CSS.escape(s.id)}"], [data-fsid="${CSS.escape(s.id)}"]`)) moves.push([n, old - now]);
+  }
+  (slots || []).forEach((sl, i) => {
+    const key = sl.header ? "h:" + sl.header : sl.e ? "c:" + sl.e.chain : null;
+    if (!key) return;
+    // A row that unfolds slides out of its project's header.
+    const old = from(key, sl.e ? "h:" + (sl.e.s.project || "?") : key), now = laneY(i);
+    const n = frontier.querySelector(`[data-fkey="${CSS.escape(key)}"]`);
+    if (n && old !== undefined && old !== now) moves.push([n, old - now]);
+  });
+  for (const [n, dy] of moves) { n.style.transition = "none"; n.style.transform = `translate(0px, ${dy}px)`; }
+  if (!moves.length) return;
+  svg.getBoundingClientRect();  // commit the inverted positions before animating back
+  requestAnimationFrame(() => {
+    for (const [n] of moves) { n.style.transition = "transform .3s ease"; n.style.transform = ""; }
+  });
+}
 for (const s of shown) s.lane0 = s.lane;
 let slots = null;
 function setAlign(on) {
@@ -786,27 +859,49 @@ function relayout() {
     const entries = frontierEntries();
     if (frontierMode === "recent") for (const e of entries) slots.push({e});
     else for (const [p, es] of frontierGroups(entries)) {
-      slots.push({header: p, es});
-      for (const e of es) slots.push({e});
+      const fold = frontierMode === "project" && folded.has(p);
+      slots.push({header: p, es, folded: fold});
+      if (!fold) for (const e of es) slots.push({e});
     }
-    const at = new Map();
-    slots.forEach((sl, i) => { if (sl.e) at.set(sl.e.chain, i); });
-    // A chain the frontier leaves out still gets a lane, below the rest.
+    const at = new Map(), headAt = new Map();
+    slots.forEach((sl, i) => { if (sl.e) at.set(sl.e.chain, i); if (sl.folded) headAt.set(sl.header, i); });
+    // A chain the frontier leaves out still gets a lane, below the rest, unless its
+    // project is folded: then every session of the project draws on the header's lane.
     for (const s of shown) {
+      s.folded = headAt.has(s.project || "?");
+      if (s.folded) { s.lane = headAt.get(s.project || "?"); continue; }
       const c = s.origin || s.id;
       if (!at.has(c)) { at.set(c, slots.length); slots.push({}); }
       s.lane = at.get(c);
     }
   } else {
-    for (const s of shown) s.lane = s.lane0;
+    for (const s of shown) { s.lane = s.lane0; s.folded = false; }
   }
   lanes = 1;
   for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 }
+// ▾ open, ▸ folded: drawn, since the glyphs shrink to a dot at this size.
+function chevron(open) {
+  const v = el("svg:svg", {viewBox: "0 0 8 8", "aria-hidden": "true"});
+  v.append(el("svg:path", {d: open ? "M1,2.5 L4,5.5 L7,2.5" : "M2.5,1 L5.5,4 L2.5,7"}));
+  return v;
+}
 function groupHead(p, es) {
   const h = el("div", {class: "fgh"});
-  const c = el("span", {class: "fchip", title: p}, p);
+  const fold = canFold();
+  const c = el(fold ? "button" : "span", {class: "fchip" + (fold ? " ftoggle" : ""), title: p}, p);
   c.style.setProperty("--c", color.get(p));
+  if (fold) {
+    const shut = folded.has(p);
+    const caret = el("button", {class: "ffold", "aria-label": (shut ? "unfold " : "fold ") + p, "aria-expanded": String(!shut)});
+    caret.append(chevron(!shut));
+    c.title = p + (shut ? " · click to unfold its rows" : " · click to fold its rows into one");
+    c.setAttribute("aria-expanded", String(!shut));
+    const toggle = () => setFolded([p], !folded.has(p));
+    caret.addEventListener("click", toggle);
+    c.addEventListener("click", toggle);
+    h.append(caret);
+  }
   h.append(c, el("span", {class: "meta"}, es.length + " · " + fmtAgo(Date.now() - es[0].end)));
   return h;
 }
@@ -860,7 +955,18 @@ function drawFrontier() {
       const a = el("button", {class: "falign", "aria-label": "align", "aria-pressed": String(alignLanes), title: alignLanes ? "pack the chart's lanes again" : "give each row its own chart lane, in this order"});
       a.append(el("span", {class: "aword"}, "align"), el("span", {class: "aicon"}, "⇅"));
       a.addEventListener("click", () => setAlign(!alignLanes));
-      head.append(a);
+      const right = el("span", {class: "fhr"});
+      if (canFold()) {
+        const ps = [...frontierGroups(frontierEntries()).keys()];
+        const all = ps.length > 0 && ps.every(p => folded.has(p));
+        const f = el("button", {class: "ffoldall", "aria-label": all ? "unfold all" : "fold all", title: all ? "unfold every project" : "fold every project into one row"});
+        f.append(chevron(!all), document.createTextNode("all"));
+        head.classList.add("folding");
+        f.addEventListener("click", () => setFolded(ps, !all));
+        right.append(f);
+      }
+      right.append(a);
+      head.append(right);
     }
   }
   frontier.replaceChildren(head);
@@ -872,10 +978,12 @@ function drawFrontier() {
       let row;
       if (sl.header) {
         row = groupHead(sl.header, sl.es);
+        row.dataset.fkey = "h:" + sl.header;
         row.classList.add("pinned");
         row.style.height = (LANE_H - 4) + "px";
       } else if (sl.e) {
         row = frontierRow(sl.e.s, sl.e.end, focus, {chip: frontierMode === "recent", chainLen: sl.e.sessions});
+        row.dataset.fkey = "c:" + sl.e.chain;
       } else return;
       row.style.top = (laneY(i) + 2) + "px";
       frontier.append(row);
@@ -883,7 +991,7 @@ function drawFrontier() {
         row.style.top = Math.max(0, laneY(i) + LANE_H - 2 - row.offsetHeight) + "px";
       }
     });
-    if (!slots.some(sl => sl.e)) {
+    if (!slots.some(sl => sl.e || sl.header)) {
       const none = el("div", {class: "meta fempty"}, "no active threads");
       none.style.cssText = "position:absolute; top:24px";
       frontier.append(none);
@@ -953,6 +1061,21 @@ function tip(ev, s) {
     el("div", {class: "meta"}, fmtTime(s.startMs) + " · active " + fmtDur(s.active) + " · " + turnsText(s)),
     ...(wakesMode === "mark" && wakeCount(s) ? [el("div", {class: "meta"}, wakeLine(s))] : []),
     el("div", {}, (s.first_user || "").slice(0, 160)),
+  );
+  tipEl.style.display = "block";
+  tipEl.style.left = Math.min(ev.clientX + 12, window.innerWidth - 372) + "px";
+  tipEl.style.top = (ev.clientY + 14) + "px";
+}
+// A folded row's tooltip: which of the project's sessions were active at the moment
+// under the cursor, since one bar no longer stands for one session there.
+function foldTip(ev, p) {
+  const ms = msAt(ev.clientX - svg.getBoundingClientRect().left);
+  const on = shown.filter(s => s.folded && (s.project || "?") === p && s.vis.some(([a, b]) => a <= ms && ms <= b));
+  tipEl.replaceChildren(
+    el("div", {class: "id"}, p + " · " + fmtTime(ms)),
+    el("div", {class: "meta"}, on.length + " session" + (on.length === 1 ? "" : "s") + " active"),
+    ...on.slice(0, 6).map(s => el("div", {}, short(s.id) + "  " + (s.first_user || "").slice(0, 70))),
+    ...(on.length > 6 ? [el("div", {class: "meta"}, "+" + (on.length - 6) + " more")] : []),
   );
   tipEl.style.display = "block";
   tipEl.style.left = Math.min(ev.clientX + 12, window.innerWidth - 372) + "px";

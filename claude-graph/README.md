@@ -84,7 +84,7 @@ grouped by project, with the most recently touched project first and each group 
 first; `--by recent` gives one list, newest first. The unit is the chain, not the lane: lanes
 are a layout, and a freed lane gets reused by an unrelated session. The JSON document
 carries the same list as `frontier`, and the HTML page's frontier column has
-`lanes · recent · project` modes that draw it, opening in `project` like the CLI. In a sorted mode, `align` gives each chain its own chart lane in the frontier's order, so each row sits level with its bars (on by default; turn it off for the packed layout, which shows overlap in less height).
+`lanes · recent · project` modes that draw it, opening in `project` like the CLI. In a sorted mode, `align` gives each chain its own chart lane in the frontier's order, so each row sits level with its bars (on by default; turn it off for the packed layout, which shows overlap in less height). In `project` mode with `align` on, a project's chip folds its rows into one: every bar keeps its place in time, drawn translucent, so stretches where several sessions ran at once come out darker, and hovering the row lists the sessions active at that moment.
 
 ### HTML
 
