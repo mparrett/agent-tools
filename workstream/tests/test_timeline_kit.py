@@ -294,3 +294,30 @@ def test_marks_take_the_kit_shapes_and_prompts_toggle(real_cache):
     finally:
         b.close()
         p.stop()
+
+
+def test_tool_calls_and_zoom_use_the_shared_toggles(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    session = {
+        "id": "a" * 36,
+        "kind": "claude",
+        "role": "canonical",
+        "started": "2026-07-01T09:00:00Z",
+        "last_seen": "2026-07-01T10:00:00Z",
+        "last_tools": [["2026-07-01T09:30:00Z", "Bash", "ls"]],
+    }
+    html = timeline.render([_show("w", [session])], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        dots = page.locator(".scroll circle[r='1.8']")
+        assert dots.count() == 0
+        page.click("#tools button[data-value='on']")
+        assert dots.count() == 1
+        assert page.evaluate("JSON.parse(localStorage.getItem('ws-timeline')).tools") is True
+        width = page.locator(".scroll svg").get_attribute("width")
+        page.click("#zin")
+        assert page.locator(".scroll svg").get_attribute("width") != width
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
