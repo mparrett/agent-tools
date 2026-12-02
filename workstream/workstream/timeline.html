@@ -88,6 +88,9 @@ svg a { cursor: pointer; }
       <button id="pickbtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="menu" id="menu" hidden></div>
     </div>
+    <span class="tk-control" id="groups"><span class="tk-control-label">groups:</span><span class="seg-toggle">
+      <button id="gcollapse" title="fold every workstream to its header">collapse all</button><button id="gexpand" title="unfold every workstream">expand all</button>
+    </span></span>
     <span class="tk-control"><span class="tk-control-label">zoom:</span><span class="seg-toggle">
       <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to width">fit</button>
     </span></span>
@@ -133,7 +136,7 @@ let store = {};
 try { store = JSON.parse(localStorage.getItem('ws-timeline') || '{}'); } catch {}
 const save = () => { try { localStorage.setItem('ws-timeline', JSON.stringify(store)); } catch {} };
 
-// `sel` holds indices into DATA.workstreams, kept in DATA order; `collapsed` holds names.
+// `sel` holds indices into DATA.workstreams, kept in DATA order; `collapsed` holds keyOf values.
 // idle / over / ends live in the timeline kit, shared with claude-graph's page.
 const axisSet = TimelineKit.loadSettings();
 // The "compress idle gaps" checkbox this replaces saved into the page's own entry;
@@ -141,6 +144,8 @@ const axisSet = TimelineKit.loadSettings();
 try { if (localStorage.getItem('timeline-kit-idle') == null && store.compress === false) axisSet.idle = 'show'; } catch {}
 const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1 };
 const nameOf = (i) => DATA.workstreams[i].frontier.workstream.name || DATA.workstreams[i].frontier.workstream.id;
+// What `collapsed` holds: the same name-or-id the picker shows, since a workstream can lack a name.
+const keyOf = (M) => M.F.workstream.name || M.F.workstream.id;
 const models = new Map();
 const modelOf = (i) => models.get(i) || models.set(i, model(DATA.workstreams[i])).get(i);
 
@@ -243,6 +248,8 @@ function scaleFor(Ms) {
 function render() {
   const Ms = state.sel.map(modelOf);
   const multi = Ms.length > 1;
+  // Folding is per workstream, so it only means something with several shown.
+  $('groups').style.display = multi ? '' : 'none';
   const sessionsOf = (M) => M.top.length, liveOf = (M) => M.top.filter((s) => s.live).length;
   const nSess = Ms.reduce((n, M) => n + sessionsOf(M), 0), nLive = Ms.reduce((n, M) => n + liveOf(M), 0);
   const liveChip = nLive ? ` · <span class="chip live">${nLive} live</span>` : '';
@@ -260,7 +267,7 @@ function render() {
 
   // Collapsed workstreams keep their header but leave the scale, so their
   // activity does not stretch the axis.
-  const shown = Ms.filter((M) => !(multi && state.collapsed.has(M.F.workstream.name)));
+  const shown = Ms.filter((M) => !(multi && state.collapsed.has(keyOf(M))));
   const scaled = shown.length ? shown : Ms;
   const sc = scaleFor(scaled);
   // Marks that are not activity (a claim still open when the page was written) can
@@ -272,7 +279,7 @@ function render() {
   // workstreams gets a lane in each, so lanes are keyed by workstream too.
   const rows = [];
   Ms.forEach((M, wi) => {
-    const name = M.F.workstream.name;
+    const name = keyOf(M);
     if (multi) {
       rows.push({ kind: 'ws', h: WS_H, M });
       if (state.collapsed.has(name)) return;
@@ -293,8 +300,8 @@ function render() {
   for (const r of rows) {
     const M = r.M;
     if (r.kind === 'ws') {
-      const W = M.F.workstream, closed = state.collapsed.has(W.name), live = liveOf(M);
-      labels.push(`<div class="ws" style="height:${r.h}px" data-ws="${esc(W.name)}" data-tip="${esc(`${W.title}\n${W.name} · ${W.state}\n${closed ? 'click to expand' : 'click to collapse'}`)}">`
+      const W = M.F.workstream, closed = state.collapsed.has(keyOf(M)), live = liveOf(M);
+      labels.push(`<div class="ws" style="height:${r.h}px" data-ws="${esc(keyOf(M))}" data-tip="${esc(`${W.title}\n${W.name} · ${W.state}\n${closed ? 'click to expand' : 'click to collapse'}`)}">`
         + `<span class="caret">${closed ? '▸' : '▾'}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(W.name)}</span>`
         + `<span class="chip${live ? ' live' : ''}">${live ? `${live} live` : `${sessionsOf(M)}`}</span></div>`);
       svg.push(`<rect x="0" y="${r.y}" width="100%" height="${r.h}" fill="var(--panel)"/><line x1="0" x2="100%" y1="${r.y}" y2="${r.y}" stroke="var(--faint)"/><line x1="0" x2="100%" y1="${r.y + r.h}" y2="${r.y + r.h}" stroke="var(--faint)"/>`);
@@ -371,7 +378,7 @@ function render() {
   // Messages stay inside their workstream's lanes; a message between two
   // workstreams shows in each one that holds both ends.
   const messages = [];
-  Ms.forEach((M, wi) => { if (!(multi && state.collapsed.has(M.F.workstream.name))) for (const m of M.messages) messages.push({ m, wi }); });
+  Ms.forEach((M, wi) => { if (!(multi && state.collapsed.has(keyOf(M)))) for (const m of M.messages) messages.push({ m, wi }); });
   for (const { m, wi } of messages) {
     const x = X(m.t), ya = rowY.get(`${wi}:${m.fromRow}`);
     if (ya == null) continue;
@@ -466,7 +473,7 @@ const hashText = () => { const h = location.hash.slice(1); try { return decodeUR
 // The hash names what is shown: `#a,b`, or `#*` for every workstream.
 function selFromHash() {
   const raw = hashText();
-  if (raw === '*') return DATA.workstreams.map((_, i) => i);
+  if (raw === '*' || (!raw && DATA.start === 'all')) return DATA.workstreams.map((_, i) => i);
   const want = new Set(raw.split(',').filter(Boolean));
   const sel = DATA.workstreams.map((_, i) => i).filter((i) => want.has(nameOf(i)));
   return sel.length ? sel : [0];
@@ -527,6 +534,9 @@ function init() {
   $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
   $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };
   $('zfit').onclick = () => { state.zoom = 1; render(); };
+  const fold = (all) => { state.collapsed = new Set(all ? state.sel.map(nameOf) : []); state.keepScroll = true; render(); };
+  $('gcollapse').onclick = () => fold(true);
+  $('gexpand').onclick = () => fold(false);
   let rz; window.onresize = () => { clearTimeout(rz); rz = setTimeout(render, 150); };
 
   const tip = $('tip');

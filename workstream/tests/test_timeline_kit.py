@@ -321,3 +321,74 @@ def test_tool_calls_and_zoom_use_the_shared_toggles(real_cache):
     finally:
         b.close()
         p.stop()
+
+
+def _two_shows():
+    return [
+        _show(
+            name,
+            [
+                {
+                    "id": c * 36,
+                    "kind": "claude",
+                    "role": "canonical",
+                    "started": "2026-07-01T09:00:00Z",
+                    "last_seen": "2026-07-01T10:00:00Z",
+                }
+            ],
+        )
+        for name, c in (("one", "a"), ("two", "b"))
+    ]
+
+
+@pytest.mark.parametrize("start, shown", [("first", 1), ("all", 2)])
+def test_page_opens_on_what_the_run_asked_for(real_cache, start, shown):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    html = timeline.render(_two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start=start)
+    p, b, page = _page(sync_api, html)
+    try:
+        assert page.locator("rect.sbar").count() == shown
+        assert page.locator("#groups").is_visible() == (shown > 1)
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_collapse_and_expand_all(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    html = timeline.render(_two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
+    p, b, page = _page(sync_api, html)
+    try:
+        page.click("#gcollapse")
+        assert page.locator("rect.sbar").count() == 0
+        page.click("#gexpand")
+        assert page.locator("rect.sbar").count() == 2
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_collapse_all_folds_a_workstream_known_only_by_id(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    shows = _two_shows()
+    for show in shows:
+        show["frontier"]["workstream"]["id"] = "ws-" + show["frontier"]["workstream"]["name"]
+    shows[1]["frontier"]["workstream"]["name"] = None
+    html = timeline.render(shows, datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
+    p, b, page = _page(sync_api, html)
+    try:
+        page.click("#gcollapse")
+        assert page.locator("rect.sbar").count() == 0
+        page.click(".labels .ws >> nth=1")
+        assert page.locator("rect.sbar").count() == 1
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_render_refuses_an_unknown_start():
+    with pytest.raises(ValueError):
+        timeline.render([], datetime(2026, 7, 2, tzinfo=timezone.utc), start="All")

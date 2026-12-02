@@ -73,8 +73,12 @@ def project_of(session: dict) -> Optional[str]:
     return root.rstrip("/").rsplit("/", 1)[-1] if root else None
 
 
-def render(shows: list[dict], generated_at: datetime) -> str:
-    """`shows` are `show --json` payloads, in the order the picker lists them."""
+def render(shows: list[dict], generated_at: datetime, start: str = "first") -> str:
+    """`shows` are `show --json` payloads, in the order the picker lists them. `start`
+    is what the page opens on when its URL names nothing: "first" (the newest) or
+    "all" (every workstream embedded)."""
+    if start not in ("first", "all"):
+        raise ValueError(f"start must be 'first' or 'all', not {start!r}")
     pkg = resources.files("workstream")
     template = pkg.joinpath("timeline.html").read_text()
     # The kit goes in before the data, so a payload that happened to contain a marker
@@ -84,7 +88,11 @@ def render(shows: list[dict], generated_at: datetime) -> str:
     for show in shows:
         for s in show.get("frontier", {}).get("sessions") or []:
             s.setdefault("project", project_of(s))
-    bundle = {"generated_at": generated_at.isoformat(timespec="seconds"), "workstreams": shows}
+    bundle = {
+        "generated_at": generated_at.isoformat(timespec="seconds"),
+        "start": start,
+        "workstreams": shows,
+    }
     # Inside <script>, `</script` ends the element and `<!--` then `<script`
     # stops the real end tag from closing it. With no `<` left, neither can
     # happen; `<` is the same string to JSON.parse.
