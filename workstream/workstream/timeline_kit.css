@@ -1,23 +1,60 @@
-/* timeline kit: styles for the shared time axis. Canonical copy in claude-graph; see
-   timeline_kit.js. Each page maps its own palette onto these variables:
-   --tk-rule (gridlines, band hatching), --tk-muted (labels), --tk-fg (day labels),
-   --tk-accent (the "now" line), --tk-panel (button background). Marks add --tk-live,
-   --tk-prompt and --tk-compact, with fallbacks for a page that draws none of them. */
-.tk-grid { stroke: var(--tk-rule); stroke-width: .5; }
-.tk-grid.tk-day { stroke-width: 1; }
+/* timeline kit: the look shared by claude-graph's and workstream's timeline pages.
+   Canonical copy in claude-graph; see timeline_kit.js.
+
+   The kit owns the neutrals, type and chrome, so the two pages read as one family.
+   Each page keeps its own accent and status colors (they carry its meanings) and maps
+   --tk-accent onto its selection color.
+
+   The renderer replaces the fonts marker below with @font-face rules for the
+   Atkinson Hyperlegible Next and Mono files in fonts/ (SIL OFL; licenses beside
+   them), inlined so the page stays a single file. */
+/*__TK_FONTS__*/
+:root {
+  --tk-font: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tk-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* One scale for both pages; anything smaller than 11px got hard to read. */
+  --tk-fs-xs: 11px; --tk-fs-sm: 12px; --tk-fs: 13.5px; --tk-fs-lg: 15px; --tk-fs-xl: 18px;
+  --tk-radius: 6px;
+  /* Warm neutrals: easier on the eyes than cool grey over a long session. */
+  --tk-bg: #fbfaf7; --tk-panel: #ffffff; --tk-ink: #1d1d1b; --tk-muted: #64625d;
+  --tk-rule: #dcd8cf; --tk-grid: #eeebe5;
+  --tk-fg: var(--tk-ink);
+}
+/* The theme toggle sets data-theme; without it the OS preference decides. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tk-bg: #161615; --tk-panel: #1f1f1d; --tk-ink: #e8e6e0; --tk-muted: #a4a298;
+    --tk-rule: #3a3935; --tk-grid: #282826;
+  }
+}
+:root[data-theme="dark"] {
+  --tk-bg: #161615; --tk-panel: #1f1f1d; --tk-ink: #e8e6e0; --tk-muted: #a4a298;
+  --tk-rule: #3a3935; --tk-grid: #282826;
+}
+body { font-family: var(--tk-font); font-size: var(--tk-fs); line-height: 1.45;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+/* Without this, chart labels fall back to the browser's default serif or sans. Set on
+   svg, not on text, so a group's own font (claude-graph's monospace id pills) still
+   reaches its text by inheritance. */
+svg { font-family: var(--tk-font); font-variant-numeric: tabular-nums; }
+code, kbd, .tk-mono { font-family: var(--tk-mono); }
+button, input, select { font: inherit; }
+:focus-visible { outline: 2px solid var(--tk-accent); outline-offset: 1px; }
+.tk-grid { stroke: var(--tk-grid); stroke-width: 1; }
+.tk-grid.tk-day { stroke: var(--tk-rule); }
 .tk-gap rect { fill: url(#tk-gaphatch); stroke: var(--tk-rule); }
-.tk-gap text { fill: var(--tk-muted); font-size: 10px; text-anchor: middle; }
+.tk-gap text { fill: var(--tk-muted); font-size: var(--tk-fs-xs); text-anchor: middle; }
 .tk-gaphatch line { stroke: var(--tk-rule); stroke-width: 2; }
-.tk-label { fill: var(--tk-muted); font-size: 11px; }
+.tk-label { fill: var(--tk-muted); font-size: var(--tk-fs-xs); }
 .tk-daylabel { fill: var(--tk-fg); }
 .tk-now { stroke: var(--tk-accent); stroke-width: 1; stroke-dasharray: 2 3; }
 .tk-control { display: inline-flex; gap: 4px; align-items: center; }
-.tk-control-label { color: var(--tk-muted); font-size: 12px; }
+.tk-control-label { color: var(--tk-muted); font-size: var(--tk-fs-sm); }
 .seg-toggle { display: inline-flex; flex: none; }
-.seg-toggle button { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--tk-rule);
+.seg-toggle button { font: inherit; font-size: var(--tk-fs-sm); padding: 3px 8px; border: 1px solid var(--tk-rule);
   border-radius: 0; margin-left: -1px; background: var(--tk-panel); color: var(--tk-fg); cursor: pointer; }
-.seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
+.seg-toggle button:first-child { border-radius: var(--tk-radius) 0 0 var(--tk-radius); margin-left: 0; }
+.seg-toggle button:last-child { border-radius: 0 var(--tk-radius) var(--tk-radius) 0; }
 .seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-accent) 18%, var(--tk-panel)); }
 /* Marks: shapes in timeline_kit.js, colors here. */
 .tk-lineage { stroke: var(--tk-muted); stroke-dasharray: 3 3; fill: none; }

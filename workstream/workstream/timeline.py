@@ -6,6 +6,7 @@ browser, so it needs no server and shows the store as it was when written.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -20,6 +21,27 @@ MARKER = "/*__DATA__*/"
 # The time axis shared with claude-graph's timeline page. These files are copies of
 # claude-graph's canonical ones (`just sync-timeline-kit`); a test fails on drift.
 KIT_MARKERS = {"/*__KIT_CSS__*/": "timeline_kit.css", "/*__KIT_JS__*/": "timeline_kit.js"}
+# The kit's typefaces (SIL OFL, licenses beside them), copied from claude-graph's
+# fonts/ like the kit itself; the kit CSS holds a marker where they are inlined.
+FONTS_MARKER = "/*__TK_FONTS__*/"
+FONT_FILES = {
+    "Atkinson Hyperlegible Next": "atkinson-hyperlegible-next-latin-wght-normal.woff2",
+    "Atkinson Hyperlegible Mono": "atkinson-hyperlegible-mono-latin-wght-normal.woff2",
+}
+
+
+def font_faces() -> str:
+    """@font-face rules with each font inlined, so the page needs no network or install
+    and looks the same on any machine. Glyphs outside the subset fall back per glyph."""
+    fonts = resources.files("workstream").joinpath("fonts")
+    rules = []
+    for family, name in FONT_FILES.items():
+        data = base64.b64encode(fonts.joinpath(name).read_bytes()).decode("ascii")
+        rules.append(
+            f'@font-face {{ font-family: "{family}"; font-weight: 200 800; font-display: swap;'
+            f' src: url(data:font/woff2;base64,{data}) format("woff2"); }}'
+        )
+    return "\n".join(rules)
 
 
 def default_path() -> Path:
@@ -85,6 +107,7 @@ def render(shows: list[dict], generated_at: datetime, start: str = "first") -> s
     # cannot have the kit spliced into it.
     for marker, name in KIT_MARKERS.items():
         template = template.replace(marker, pkg.joinpath(name).read_text(), 1)
+    template = template.replace(FONTS_MARKER, font_faces(), 1)
     for show in shows:
         for s in show.get("frontier", {}).get("sessions") or []:
             s.setdefault("project", project_of(s))

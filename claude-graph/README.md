@@ -135,10 +135,12 @@ extracted into a shared core, only that one file changes.
 - `render.py` — the timeline, the scan tree, and the session-rooted seed.
 - `export.py` — the canonical JSON document.
 - `htmlpage.py` — the static HTML page over that document.
-- `timeline_kit.js`, `timeline_kit.css` — the time axis (idle-gap collapse, ticks, gap
-  bands, the "now" line, and their settings), shared with workstream's timeline page.
-  These are the canonical copies; `just sync-timeline-kit` copies them into
-  `workstream/workstream/`, and a workstream test fails while the copies differ.
+- `timeline_kit.js`, `timeline_kit.css`, `fonts/` — what the HTML page shares with
+  workstream's timeline page: the time axis (idle-gap collapse, ticks, gap bands, the
+  "now" line, and their settings), mark shapes, project colors, and the look (warm
+  neutrals, type scale, Atkinson Hyperlegible Next and Mono, inlined from `fonts/`
+  under the SIL OFL). These are the canonical copies; `just sync-timeline-kit` copies
+  them into `workstream/workstream/`, and a workstream test fails while they differ.
 - `cli.py` — entry point: timeline/scan/seed/json/html dispatch (v1 invocations still work).
 
 Requires claude-ls beside it in the agent-tools monorepo, or `$CLAUDE_LS_PATH` pointing
