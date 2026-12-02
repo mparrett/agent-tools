@@ -138,6 +138,7 @@ def test_settings_default_then_persist_and_ignore_junk(kit):
         "idle": "collapse",
         "threshold": "3h",
         "ends": "last",
+        "prompts": "on",
     }
     kit.evaluate(
         "() => { TimelineKit.saveSetting('threshold', '90m'); localStorage.setItem('timeline-kit-ends', 'sideways'); }"
@@ -146,6 +147,7 @@ def test_settings_default_then_persist_and_ignore_junk(kit):
         "idle": "collapse",
         "threshold": "90m",
         "ends": "last",
+        "prompts": "on",
     }
 
 
@@ -232,3 +234,12 @@ def test_claude_graph_colors_a_project_by_its_name(browser, kit):
         assert page.errors == []
     finally:
         page.close()
+
+
+def test_mark_markup_escapes_what_a_page_adds(kit):
+    got = kit.evaluate(
+        """() => TimelineKit.markSvg(TimelineKit.bar({x0: 0, x1: 10, cy: 7, color: 'red', style: 'outline'}),
+                                    {'data-tip': '"a" <b> & c'})"""
+    )
+    assert 'stroke="red"' in got
+    assert 'data-tip="&quot;a&quot; &lt;b> &amp; c"' in got

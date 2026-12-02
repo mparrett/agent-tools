@@ -1,7 +1,8 @@
 /* timeline kit: styles for the shared time axis. Canonical copy in claude-graph; see
    timeline_kit.js. Each page maps its own palette onto these variables:
    --tk-rule (gridlines, band hatching), --tk-muted (labels), --tk-fg (day labels),
-   --tk-accent (the "now" line), --tk-panel (button background). */
+   --tk-accent (the "now" line), --tk-panel (button background). Marks add --tk-live,
+   --tk-prompt and --tk-compact, with fallbacks for a page that draws none of them. */
 .tk-grid { stroke: var(--tk-rule); stroke-width: .5; }
 .tk-grid.tk-day { stroke-width: 1; }
 .tk-gap rect { fill: url(#tk-gaphatch); stroke: var(--tk-rule); }
@@ -18,3 +19,9 @@
 .seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 .seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
 .seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-accent) 18%, var(--tk-panel)); }
+/* Marks: shapes in timeline_kit.js, colors here. */
+.tk-lineage { stroke: var(--tk-muted); stroke-dasharray: 3 3; fill: none; }
+.tk-live { fill: var(--tk-live, #2a9d6e); animation: tk-pulse 2s ease-in-out infinite; }
+@keyframes tk-pulse { 50% { opacity: .3; } }
+.tk-prompt { fill: var(--tk-prompt, var(--tk-fg)); }
+.tk-chevron { fill: none; stroke: var(--tk-compact, #d9822b); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

@@ -45,12 +45,52 @@ const TimelineKit = (() => {
     return out;
   }
 
+  // ---------------------------------------------------------------- marks
+  // The shape of every mark either page draws. A page draws only the marks that suit
+  // it (the two tools show different things), but a mark drawn in both, or adopted by
+  // the other page later, comes out the same. Each returns {tag, attrs}: claude-graph
+  // builds DOM nodes from it, workstream writes markup with `markSvg`.
+  const BAR_H = 14;
+  // An active stretch. Hue is the project's; role, where a page has one, is the
+  // outline: "solid" (canonical, or no role) or "outline" (anything else).
+  function bar({x0, x1, cy, color, h = BAR_H, style = "solid"}) {
+    const attrs = {x: x0, y: cy - h / 2, width: Math.max(2, x1 - x0), height: h, rx: 3};
+    if (style === "outline") Object.assign(attrs, {fill: `color-mix(in srgb, ${color} 22%, var(--tk-panel))`, stroke: color, "stroke-width": 1.5});
+    else attrs.fill = color;
+    return {tag: "rect", attrs};
+  }
+  // A dashed hop from one session's end to the next one's start in the same pane (/clear).
+  function lineage({xa, ya, xb, yb}) {
+    const mid = (xa + xb) / 2;
+    return {tag: "path", attrs: {d: `M${xa},${ya} C${mid},${ya} ${mid},${yb} ${xb},${yb}`, class: "tk-lineage"}};
+  }
+  // A session still running, at its bar's end.
+  const liveDot = ({cx, cy}) => ({tag: "circle", attrs: {cx, cy, r: 4, class: "tk-live"}});
+  // A prompt a person typed: a tick standing proud of the bar.
+  const promptTick = ({x, cy, h = BAR_H}) => ({tag: "rect", attrs: {x: x - 1, y: cy - h / 2 - 3, width: 2, height: h + 6, class: "tk-prompt"}});
+  // Compaction or resume: a chevron over the bar, leaving the diamond to mean frontier.
+  const chevron = ({x, cy, h = BAR_H}) => ({tag: "path", attrs: {d: `M${x - 4},${cy - h / 2 - 8} l4,5 l4,-5`, class: "tk-chevron"}});
+  // A PR: filled once settled (merged or closed), a ring while open, so state doesn't
+  // rest on color alone.
+  function prMark({cx, cy, color, settled}) {
+    return {tag: "circle", attrs: {cx, cy, r: 5, fill: settled ? color : "var(--tk-panel)", stroke: color, "stroke-width": 2}};
+  }
+  // A subagent's run, under its parent's bar and in the parent's hue.
+  const subStrip = ({x0, x1, y, color}) => ({tag: "rect", attrs: {x: x0, y, width: Math.max(2, x1 - x0), height: 4, rx: 1, fill: color, opacity: 0.55}});
+
+  const escAttr = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  // Markup for a mark, with `extra` attributes (a tooltip, say) escaped here.
+  function markSvg(m, extra = {}) {
+    const attrs = Object.entries({...m.attrs, ...extra}).map(([k, v]) => ` ${k}="${escAttr(v)}"`).join("");
+    return `<${m.tag}${attrs}/>`;
+  }
+
   // ---------------------------------------------------------------- settings
   // Shared keys, so a choice made on one page holds on the other. `legacy` names a
   // page's older key, read once so an existing choice survives the move.
   const PREFIX = "timeline-kit-";
-  const CHOICES = {idle: ["collapse", "show"], threshold: Object.keys(THRESHOLDS), ends: ["last", "now"]};
-  const DEFAULTS = {idle: "collapse", threshold: "3h", ends: "last"};
+  const CHOICES = {idle: ["collapse", "show"], threshold: Object.keys(THRESHOLDS), ends: ["last", "now"], prompts: ["on", "off"]};
+  const DEFAULTS = {idle: "collapse", threshold: "3h", ends: "last", prompts: "on"};
   function loadSettings(legacy = {}) {
     const out = {...DEFAULTS};
     for (const name of Object.keys(CHOICES)) {
@@ -241,22 +281,28 @@ const TimelineKit = (() => {
     }
   }
 
+  // One labelled toggle for a kit setting, saved on pick; its buttons sit in #tk-<name>.
+  function controlGroup(host, settings, onChange, label, name, options) {
+    const wrap = document.createElement("span");
+    wrap.className = "tk-control";
+    const l = document.createElement("span");
+    l.className = "tk-control-label";
+    l.textContent = label + ":";
+    const seg = document.createElement("span");
+    seg.id = "tk-" + name;
+    segToggle(seg, options, settings[name], value => {
+      settings[name] = value;
+      saveSetting(name, value);
+      onChange(name, value);
+    });
+    wrap.append(l, seg);
+    host.append(wrap);
+  }
+
   // The axis settings as toggles, in `host` (any element): idle, threshold, ends.
   // `onChange(name, value)` runs after the setting is saved.
   function axisControls(host, settings, onChange) {
-    const pick = name => value => { settings[name] = value; saveSetting(name, value); onChange(name, value); };
-    const group = (label, name, options) => {
-      const wrap = document.createElement("span");
-      wrap.className = "tk-control";
-      const l = document.createElement("span");
-      l.className = "tk-control-label";
-      l.textContent = label + ":";
-      const seg = document.createElement("span");
-      seg.id = "tk-" + name;
-      segToggle(seg, options, settings[name], pick(name));
-      wrap.append(l, seg);
-      host.append(wrap);
-    };
+    const group = (label, name, options) => controlGroup(host, settings, onChange, label, name, options);
     group("idle", "idle", [
       ["show", "show", "draw idle hours at full width"],
       ["collapse", "collapse", "squeeze each stretch with no activity into a narrow band"],
@@ -268,10 +314,19 @@ const TimelineKit = (() => {
     ]);
   }
 
+  // The mark layers both pages share: prompt ticks, for now.
+  function markControls(host, settings, onChange) {
+    controlGroup(host, settings, onChange, "prompts", "prompts", [
+      ["on", "on", "a tick at each prompt a person typed"],
+      ["off", "off", "hide prompt ticks"],
+    ]);
+  }
+
   return {
     HOUR, GAP_PX, THRESHOLDS, DEFAULTS, PALETTE, NO_PROJECT,
     projectColors, hashSlot,
-    loadSettings, saveSetting, findGaps, scale, fitPxPerHour, axisSvg, segToggle, axisControls,
+    BAR_H, bar, lineage, liveDot, promptTick, chevron, prMark, subStrip, markSvg,
+    loadSettings, saveSetting, findGaps, scale, fitPxPerHour, axisSvg, segToggle, axisControls, markControls,
     fmtDur, fmtDay, fmtClock,
   };
 })();
