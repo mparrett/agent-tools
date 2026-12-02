@@ -1270,7 +1270,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument(
         "--since", help=f"recency window when no workstream is named (default {RECENT_WINDOW})"
     )
-    sp.add_argument("--all", action="store_true", help="include closed workstreams")
+    sp.add_argument(
+        "--all",
+        action="store_true",
+        help="include closed workstreams, and open the page showing every one drawn",
+    )
     sp.add_argument(
         "-o",
         "--output",

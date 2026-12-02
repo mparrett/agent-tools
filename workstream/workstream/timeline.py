@@ -77,6 +77,8 @@ def render(shows: list[dict], generated_at: datetime, start: str = "first") -> s
     """`shows` are `show --json` payloads, in the order the picker lists them. `start`
     is what the page opens on when its URL names nothing: "first" (the newest) or
     "all" (every workstream embedded)."""
+    if start not in ("first", "all"):
+        raise ValueError(f"start must be 'first' or 'all', not {start!r}")
     pkg = resources.files("workstream")
     template = pkg.joinpath("timeline.html").read_text()
     # The kit goes in before the data, so a payload that happened to contain a marker
