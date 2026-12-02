@@ -107,11 +107,9 @@ const DATA = JSON.parse(document.getElementById('data').textContent);
 const AXIS_H = 28, WS_H = 30, GROUP_H = 20, ANCHOR_H = 52, SESSION_H = 46;
 const PAD_PX = 24;
 const NOW = Date.parse(DATA.generated_at);
-// A session's project is its first repo's name, as claude-graph names it, so the
-// kit's name hash gives it the same color in both pages. A session that edited no
-// repo falls back to its working directory's name, rather than going grey.
-const baseName = (p) => (p || '').replace(/\/+$/, '').replace(/^.*\//, '');
-const projectOf = (s) => baseName((s.repos || [])[0]) || baseName(s.cwd) || '?';
+// timeline.py names each session's project as claude-graph does, so the kit's name
+// hash gives a project the same color in both pages.
+const projectOf = (s) => s.project || '?';
 // Colors come from every workstream in the file, not the ones picked, so a project
 // keeps its color as the picker changes.
 const PROJECT_COLOR = TimelineKit.projectColors(DATA.workstreams.flatMap((w) => (w.frontier.sessions || []).map(projectOf)));
@@ -334,7 +332,8 @@ function render() {
     // Hue says which project, as in claude-graph; the outline says the role. Canonical
     // is solid and anything else a light fill inside a colored outline, which leaves
     // fading free to mean filtered out.
-    const color = PROJECT_COLOR.get(projectOf(s));
+    // A subagent drawn as its own row keeps the subagent color the legend shows.
+    const color = role === 'subagent' ? 'var(--subagent)' : PROJECT_COLOR.get(projectOf(s));
     const fill = role === 'canonical' ? color : `color-mix(in srgb, ${color} 22%, var(--panel))`;
     const t0 = ts(s.started), t1 = s.live ? NOW : ts(s.last_seen);
     const x0 = X(t0), x1 = Math.max(X(t1), x0 + 3), by = r.y + 9;
@@ -350,7 +349,7 @@ function render() {
     svg.push(`<rect x="${x0}" y="${by}" width="${x1 - x0}" height="10" rx="5" fill="${fill}" stroke="${color}" stroke-width="1.5" data-tip="${esc(`${s.id.slice(0, 8)} · ${projectOf(s)} · ${role}\n${fmtTime(t0)} → ${s.live ? 'now (live)' : fmtTime(t1)}`)}"/>`);
     if (s.live) svg.push(`<circle cx="${x1}" cy="${by + 5}" r="4" fill="var(--live)"><animate attributeName="opacity" values="1;.3;1" dur="2s" repeatCount="indefinite"/></circle>`);
     if (state.tools) for (const [at, tool, cmd] of s.last_tools || []) {
-      svg.push(`<circle cx="${X(ts(at))}" cy="${by + 5}" r="1.8" fill="var(--tool)" data-tip="${esc(`${fmtTime(ts(at))} ${tool}\n${cmd}`)}"/>`);
+      svg.push(`<circle cx="${X(ts(at))}" cy="${by + 5}" r="1.8" fill="var(--tool)" stroke="var(--panel)" stroke-width=".8" data-tip="${esc(`${fmtTime(ts(at))} ${tool}\n${cmd}`)}"/>`);
     }
     for (const p of e.prompts) {
       const x = X(p.t);

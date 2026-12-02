@@ -8,6 +8,7 @@ The browser test is skipped without playwright; `just test` runs it with it.
 """
 
 import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -176,8 +177,12 @@ def test_review_fixes_claims_clamp_legacy_compress_and_startless_subagents(real_
         p.stop()
 
 
-def test_sessions_wear_their_project_hue_and_role_by_outline(real_cache):
+def test_sessions_wear_their_project_hue_and_role_by_outline(real_cache, tmp_path):
     sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    # A real repo, so the cwd fallback finds its root as claude-graph would.
+    beta = tmp_path / "beta"
+    subprocess.run(["git", "init", "-q", str(beta)], check=True)
+    (beta / "src").mkdir()
     sessions = [
         {
             "id": "a" * 36,
@@ -188,13 +193,13 @@ def test_sessions_wear_their_project_hue_and_role_by_outline(real_cache):
             "started": "2026-07-01T09:00:00Z",
             "last_seen": "2026-07-01T10:00:00Z",
         },
-        # Edited no repo: named for its working directory, not left grey.
+        # No recorded repo: named for the repo its cwd sits in, not left grey.
         {
             "id": "b" * 36,
             "kind": "claude",
             "role": "ancillary",
             "repos": [],
-            "cwd": "/x/beta/",
+            "cwd": str(beta / "src"),
             "started": "2026-07-01T09:30:00Z",
             "last_seen": "2026-07-01T10:30:00Z",
         },
@@ -214,3 +219,9 @@ def test_sessions_wear_their_project_hue_and_role_by_outline(real_cache):
     finally:
         b.close()
         p.stop()
+
+
+def test_project_of_follows_claude_graphs_naming(tmp_path):
+    assert timeline.project_of({"repos": ["/x/alpha/"], "cwd": "/elsewhere"}) == "alpha"
+    assert timeline.project_of({"repos": [], "cwd": str(tmp_path / "nowhere")}) is None
+    assert timeline.project_of({}) is None

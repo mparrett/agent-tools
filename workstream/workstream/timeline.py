@@ -14,6 +14,8 @@ from importlib import resources
 from pathlib import Path
 from typing import Optional
 
+from . import seam
+
 MARKER = "/*__DATA__*/"
 # The time axis shared with claude-graph's timeline page. These files are copies of
 # claude-graph's canonical ones (`just sync-timeline-kit`); a test fails on drift.
@@ -60,6 +62,17 @@ def backup(path: Path, now: datetime) -> Optional[Path]:
     raise RuntimeError(f"no free backup name for {path}")
 
 
+def project_of(session: dict) -> Optional[str]:
+    """The name claude-graph gives a session's project: its first canonical repo root's.
+    claude-graph derives `repos` from the session's cwds, so a session here with no
+    recorded repo falls back to the root containing its cwd, as claude-graph's would.
+    The page colors by this name, so the two pages agree on a project's color."""
+    root = (session.get("repos") or [None])[0]
+    if not root and session.get("cwd"):
+        root = seam.canonical_repo_root(session["cwd"])
+    return root.rstrip("/").rsplit("/", 1)[-1] if root else None
+
+
 def render(shows: list[dict], generated_at: datetime) -> str:
     """`shows` are `show --json` payloads, in the order the picker lists them."""
     pkg = resources.files("workstream")
@@ -68,6 +81,9 @@ def render(shows: list[dict], generated_at: datetime) -> str:
     # cannot have the kit spliced into it.
     for marker, name in KIT_MARKERS.items():
         template = template.replace(marker, pkg.joinpath(name).read_text(), 1)
+    for show in shows:
+        for s in show.get("frontier", {}).get("sessions") or []:
+            s.setdefault("project", project_of(s))
     bundle = {"generated_at": generated_at.isoformat(timespec="seconds"), "workstreams": shows}
     # Inside <script>, `</script` ends the element and `<!--` then `<script`
     # stops the real end tag from closing it. With no `<` left, neither can
