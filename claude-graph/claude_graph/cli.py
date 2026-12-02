@@ -48,6 +48,7 @@ VIEWS = {
     "json": "the canonical JSON document the other views draw from",
 }
 MODES = tuple(VIEWS)
+_VIEW_W = max(map(len, VIEWS))
 
 _WINDOW_RE = re.compile(r"\d+d|today|\d{4}-\d{2}-\d{2}|.+\.\..+")
 
@@ -284,7 +285,7 @@ def main(argv=None) -> int:
         description="Discover and visualize how Claude Code sessions interconnect.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="views:\n"
-        + "".join(f"  {name:<10}{desc}\n" for name, desc in VIEWS.items())
+        + "".join(f"  {name:<{_VIEW_W}}  {desc}\n" for name, desc in VIEWS.items())
         + "\nexamples:\n"
         "  claude-graph                  timeline of the default window\n"
         "  claude-graph html 3d --open   last 3 days as an HTML page, opened in a browser\n"
