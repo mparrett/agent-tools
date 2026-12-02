@@ -243,3 +243,15 @@ def test_mark_markup_escapes_what_a_page_adds(kit):
     )
     assert 'stroke="red"' in got
     assert 'data-tip="&quot;a&quot; &lt;b> &amp; c"' in got
+
+
+def test_id_pills_keep_the_mono_font(browser):
+    page = _open(browser, render_html(_doc()))
+    try:
+        fam = page.evaluate(
+            "() => { const t = document.querySelector('g.pill text'); return t && getComputedStyle(t).fontFamily; }"
+        )
+        assert fam and fam.startswith('"Atkinson Hyperlegible Mono"'), fam
+        assert page.errors == []
+    finally:
+        page.close()

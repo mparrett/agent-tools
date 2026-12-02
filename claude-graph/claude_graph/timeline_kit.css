@@ -33,8 +33,10 @@
 }
 body { font-family: var(--tk-font); font-size: var(--tk-fs); line-height: 1.45;
   font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
-/* Without this, chart labels fall back to the browser's default serif or sans. */
-svg text { font-family: var(--tk-font); font-variant-numeric: tabular-nums; }
+/* Without this, chart labels fall back to the browser's default serif or sans. Set on
+   svg, not on text, so a group's own font (claude-graph's monospace id pills) still
+   reaches its text by inheritance. */
+svg { font-family: var(--tk-font); font-variant-numeric: tabular-nums; }
 code, kbd, .tk-mono { font-family: var(--tk-mono); }
 button, input, select { font: inherit; }
 :focus-visible { outline: 2px solid var(--tk-accent); outline-offset: 1px; }

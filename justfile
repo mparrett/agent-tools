@@ -254,8 +254,8 @@ test:
 # Copy claude-graph's canonical timeline kit into workstream (a test fails on drift)
 sync-timeline-kit:
     cp claude-graph/claude_graph/timeline_kit.js claude-graph/claude_graph/timeline_kit.css workstream/workstream/
-    mkdir -p workstream/workstream/fonts
-    cp claude-graph/claude_graph/fonts/* workstream/workstream/fonts/
+    rm -rf workstream/workstream/fonts
+    cp -R claude-graph/claude_graph/fonts workstream/workstream/fonts
 
 # Lint and apply autofixes
 fix:

@@ -401,6 +401,13 @@ def test_render_refuses_an_unknown_start():
         timeline.render([], datetime(2026, 7, 2, tzinfo=timezone.utc), start="All")
 
 
+def test_font_copies_are_exactly_claude_graphs():
+    """A font removed or renamed in claude-graph must not linger here: the wheel ships it."""
+    assert {p.name for p in (PKG / "fonts").iterdir()} == {
+        p.name for p in (CANON / "fonts").iterdir()
+    }
+
+
 def test_render_inlines_the_fonts():
     page = timeline.render([], datetime(2026, 7, 2, tzinfo=timezone.utc))
     assert timeline.FONTS_MARKER not in page
