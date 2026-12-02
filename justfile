@@ -231,7 +231,9 @@ test:
     uv run --with pytest codex-review-scan/test_codex_review_scan.py
     uv run --directory claude-reel pytest -q
     uv run --directory claude-graph pytest -q
+    uv run --directory claude-graph --with playwright pytest -q tests/test_timeline_kit_browser.py
     uv run --directory workstream pytest -q
+    uv run --directory workstream --with playwright pytest -q tests/test_timeline_kit.py
     # CI has no claude CLI; the mod's suite runs wherever one is installed.
     @if command -v claude >/dev/null; then claude plugin test workstream/mod; else echo "skip workstream/mod: no claude CLI"; fi
     uv run --with pytest --with playwright htmldiff/test_htmldiff.py
@@ -248,6 +250,10 @@ test:
     uv run skill-lint/test_skill_lint.py
     uv run board/test_board.py
     uv run test_install_recipes.py
+
+# Copy claude-graph's canonical timeline kit into workstream (a test fails on drift)
+sync-timeline-kit:
+    cp claude-graph/claude_graph/timeline_kit.js claude-graph/claude_graph/timeline_kit.css workstream/workstream/
 
 # Lint and apply autofixes
 fix:

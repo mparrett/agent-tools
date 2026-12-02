@@ -1,0 +1,174 @@
+"""The timeline kit's logic, run in a real browser.
+
+The kit is plain JavaScript inlined into two pages (this package's and workstream's),
+so nothing on the Python side can see whether a gap is found, where x() puts a
+moment, or which settings a page opens with. These load the kit, and the page that
+uses it, in Chromium and ask.
+
+Needs the chromium binary once: `uvx playwright install chromium`. Without
+playwright the module skips, so the plain `pytest` run stays green; `just test` runs
+it again with playwright.
+"""
+
+import pytest
+from claude_graph.htmlpage import KIT_JS, render_html
+from test_htmlpage import _doc
+
+playwright_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+
+H = 3_600_000
+ORIGIN = "http://kit.test/"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_api.sync_playwright() as p:
+        b = p.chromium.launch()
+        yield b
+        b.close()
+
+
+def _open(browser, html):
+    """A page served from a real origin, so localStorage works (about:blank has none)."""
+    page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route(ORIGIN, lambda route: route.fulfill(body=html, content_type="text/html"))
+    page.goto(ORIGIN)
+    page.errors = errors
+    return page
+
+
+@pytest.fixture
+def kit(browser):
+    page = _open(browser, f"<!doctype html><body><script>{KIT_JS.read_text()}</script>")
+    yield page
+    assert page.errors == []
+    page.close()
+
+
+def gaps(kit, intervals, t0, t1, min_ms):
+    return kit.evaluate(
+        "([iv, a, b, m]) => TimelineKit.findGaps(iv, a, b, m)", [intervals, t0, t1, min_ms]
+    )
+
+
+def test_a_gap_is_a_stretch_no_interval_covers(kit):
+    assert gaps(kit, [[0, H], [5 * H, 6 * H]], 0, 6 * H, 3 * H) == [[H, 5 * H]]
+
+
+def test_a_stretch_exactly_at_the_threshold_collapses_and_one_just_short_does_not(kit):
+    assert gaps(kit, [[0, H], [4 * H, 5 * H]], 0, 5 * H, 3 * H) == [[H, 4 * H]]
+    assert gaps(kit, [[0, H], [4 * H - 1, 5 * H]], 0, 5 * H, 3 * H) == []
+
+
+def test_a_point_event_splits_a_gap(kit):
+    # A PR merging midway through an otherwise quiet stretch is activity.
+    assert gaps(kit, [[0, H], [4 * H, 4 * H], [8 * H, 9 * H]], 0, 9 * H, 3 * H) == [
+        [H, 4 * H],
+        [4 * H, 8 * H],
+    ]
+
+
+def test_overlapping_and_unsorted_intervals_leave_no_false_gap(kit):
+    # The long session covers the hole between the two short ones.
+    assert gaps(kit, [[6 * H, 7 * H], [0, 10 * H], [0, H]], 0, 10 * H, 3 * H) == []
+
+
+def test_the_stretch_after_the_last_activity_is_a_gap_when_the_axis_runs_on(kit):
+    assert gaps(kit, [[0, H]], 0, 5 * H, 3 * H) == [[H, 5 * H]]
+
+
+def test_scale_gives_a_gap_its_fixed_width_and_inverts(kit):
+    r = kit.evaluate(
+        """() => {
+          const H = 36e5;
+          const sc = TimelineKit.scale({t0: 0, t1: 10 * H, gaps: [[2 * H, 8 * H]], pxPerHour: 10, left: 5});
+          const probe = [0, H, 2 * H, 5 * H, 8 * H, 9 * H, 10 * H];
+          return {
+            xs: probe.map(sc.x),
+            round: probe.map(t => Math.round(sc.msAt(sc.x(t)))),
+            kept: sc.keptMs,
+            gapPx: TimelineKit.GAP_PX,
+          };
+        }"""
+    )
+    g = r["gapPx"]
+    assert r["xs"] == [5, 15, 25, 25 + g / 2, 25 + g, 35 + g, 45 + g]
+    assert r["round"] == [0, H, 2 * H, 5 * H, 8 * H, 9 * H, 10 * H]
+    assert r["kept"] == 4 * H
+
+
+def test_axis_draws_no_tick_inside_a_gap_and_labels_the_band(kit):
+    r = kit.evaluate(
+        """() => {
+          const H = 36e5, t0 = Date.parse("2026-07-01T00:00:00");
+          const gaps = [[t0 + 2 * H, t0 + 20 * H]];
+          const sc = TimelineKit.scale({t0, t1: t0 + 24 * H, gaps, pxPerHour: 60, left: 0});
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.innerHTML = TimelineKit.axisSvg(sc, {height: 100});
+          const xa = sc.x(gaps[0][0]), xb = xa + TimelineKit.GAP_PX;
+          return {
+            inside: [...svg.querySelectorAll(".tk-grid")].map(l => +l.getAttribute("x1")).filter(x => x > xa && x < xb).length,
+            band: svg.querySelector(".tk-gap text").textContent,
+            title: svg.querySelector(".tk-gap title").textContent,
+          };
+        }"""
+    )
+    assert r["inside"] == 0
+    assert r["band"] == "18h"
+    assert r["title"].startswith("idle 18h:")
+
+
+def test_the_tail_band_under_ends_now_is_not_called_idle(kit):
+    title = kit.evaluate(
+        """() => {
+          const H = 36e5;
+          const sc = TimelineKit.scale({t0: 0, t1: 10 * H, gaps: [[2 * H, 10 * H]], pxPerHour: 10});
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.innerHTML = TimelineKit.axisSvg(sc, {height: 100, now: true});
+          return svg.querySelector(".tk-gap title").textContent;
+        }"""
+    )
+    assert title.startswith("no activity in this page for 8h")
+
+
+def test_settings_default_then_persist_and_ignore_junk(kit):
+    assert kit.evaluate("() => TimelineKit.loadSettings()") == {
+        "idle": "collapse",
+        "threshold": "3h",
+        "ends": "last",
+    }
+    kit.evaluate(
+        "() => { TimelineKit.saveSetting('threshold', '90m'); localStorage.setItem('timeline-kit-ends', 'sideways'); }"
+    )
+    assert kit.evaluate("() => TimelineKit.loadSettings()") == {
+        "idle": "collapse",
+        "threshold": "90m",
+        "ends": "last",
+    }
+
+
+def test_a_legacy_key_carries_over_until_the_kit_key_is_set(kit):
+    kit.evaluate("() => localStorage.setItem('claude-graph-idle', 'show')")
+    legacy = "{idle: 'claude-graph-idle'}"
+    assert kit.evaluate(f"() => TimelineKit.loadSettings({legacy}).idle") == "show"
+    kit.evaluate("() => TimelineKit.saveSetting('idle', 'collapse')")
+    assert kit.evaluate(f"() => TimelineKit.loadSettings({legacy}).idle") == "collapse"
+
+
+def test_claude_graph_page_draws_and_switches_the_axis(browser):
+    page = _open(browser, render_html(_doc()))
+    # The fixture's two sessions overlap, so there is nothing to collapse; the page
+    # must still draw its axis and offer every setting.
+    assert page.locator(".tk-grid").count() > 0
+    for name, value in [("threshold", "90m"), ("ends", "now"), ("idle", "show")]:
+        page.click(f"#tk-{name} button[data-value='{value}']")
+        assert (
+            page.locator(f"#tk-{name} button[aria-pressed='true']").get_attribute("data-value")
+            == value
+        )
+    assert page.locator(".tk-now").count() == 1
+    assert page.evaluate("localStorage.getItem('timeline-kit-ends')") == "now"
+    assert page.errors == []
+    page.close()

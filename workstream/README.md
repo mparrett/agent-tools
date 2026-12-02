@@ -35,8 +35,12 @@ Every command takes `--json`. Refs: `claude:<sid>` · `agent:<parent>/<id>` ·
 
 `timeline` writes a self-contained page (default
 `$XDG_CACHE_HOME/workstream/timeline.html`) with a lane per session, per-repo
-anchor lanes, messages drawn between sessions, and idle gaps over 90 minutes
-collapsed. Any set of the embedded workstreams can be shown together on one
+anchor lanes, and messages drawn between sessions. Its time axis is the one
+claude-graph's page draws (see `timeline_kit.js`): stretches with no activity
+collapse into hatched bands, `over:` sets how long one must be (90m, 3h or 6h),
+and `ends: now` runs the axis to the present. Those settings are shared with
+claude-graph's page in the same browser. A session counts as active from its
+start to when it was last seen. Any set of the embedded workstreams can be shown together on one
 time axis, each under a header that folds it away; the URL hash names the set
 (`#a,b`, or `#*` for all). It embeds each workstream's `show --json`, so it is
 a snapshot: rerun it to refresh.

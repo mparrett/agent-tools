@@ -84,3 +84,15 @@ def test_html_mode_to_stdout(monkeypatch, capsys):
 def test_output_flag_needs_html_view():
     with pytest.raises(SystemExit):
         cli.main(["scan", "-o", "x.html"])
+
+
+def test_page_inlines_the_timeline_kit():
+    page = render_html(_doc())
+    assert "const TimelineKit" in page and ".tk-gap" in page
+    assert "__KIT_JS__" not in page and "__KIT_CSS__" not in page
+
+
+def test_a_kit_marker_in_the_document_is_left_alone():
+    page = render_html(_doc(first_user="__KIT_JS__ __KIT_CSS__"))
+    firsts = {s.get("first_user") for s in _embedded(page)["sessions"]}
+    assert "__KIT_JS__ __KIT_CSS__" in firsts
