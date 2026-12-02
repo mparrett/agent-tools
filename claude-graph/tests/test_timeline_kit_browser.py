@@ -452,3 +452,16 @@ def test_a_folded_row_leaves_filtered_sessions_out_of_its_list(browser):
         assert page.locator("#chart .pill").count() == 0
     assert page.errors == []
     page.close()
+
+
+def test_the_activity_control_keeps_a_choice_saved_under_its_old_names(browser):
+    page = _open(browser, render_html(_doc()))
+    labels = page.locator("#wakes button").all_inner_texts()
+    assert labels == ["all", "human"]
+    page.evaluate("localStorage.setItem('claude-graph-wakes', 'mark')")
+    page.reload()
+    assert page.locator("#wakes button[aria-pressed='true']").inner_text() == "human"
+    page.click("#wakes button[data-wakes='plain']")
+    assert page.evaluate("localStorage.getItem('claude-graph-wakes')") == "plain"
+    assert page.errors == []
+    page.close()
