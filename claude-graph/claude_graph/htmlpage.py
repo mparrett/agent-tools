@@ -313,7 +313,6 @@ __KIT_CSS__
 "use strict";
 const doc = JSON.parse(document.getElementById("doc").textContent);
 const NS = "http://www.w3.org/2000/svg";
-const PALETTE = ["#4e79a7","#f28e2b","#59a14f","#e15759","#76b7b2","#edc948","#b07aa1","#ff9da7","#9c755f","#86bc86","#d37295","#8cd17d"];
 // RIGHT leaves room for an expanded id pill after the newest segment.
 // LANE_H and BAR_H follow the rows toggle (see setRows).
 let LANE_H = 24, BAR_H = 14;
@@ -392,7 +391,8 @@ const sessions = doc.sessions.map(s => {
 });
 const byId = new Map(sessions.map(s => [s.id, s]));
 const projects = [...new Set(sessions.map(s => s.project || "?"))].sort();
-const color = new Map(projects.map((p, i) => [p, PALETTE[i % PALETTE.length]]));
+// The kit hashes each name to its slot, so a project wears the same color here and in workstream.
+const color = TimelineKit.projectColors(projects);
 const neighbors = new Map(sessions.map(s => [s.id, []]));
 for (const e of doc.edges) {
   if (neighbors.has(e.a)) neighbors.get(e.a).push({other: e.b, edge: e});

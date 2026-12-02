@@ -56,6 +56,10 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 #tip { position: fixed; pointer-events: none; max-width: 420px; background: var(--ink); color: var(--bg); padding: 6px 8px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; display: none; z-index: 10; }
 [data-tip] { cursor: default; }
 .sess { cursor: copy; }
+.labels i.role { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px;
+  background: color-mix(in srgb, var(--c) 22%, var(--panel)); border: 1.5px solid var(--c); box-sizing: border-box; }
+.labels i.role.canon { background: var(--c); }
+.labels .pj { color: var(--muted); font-weight: 400; }
 svg a { cursor: pointer; }
 .pick { position: relative; }
 .menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 300px; max-width: calc(100vw - 32px); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--faint); border-radius: 8px; padding: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
@@ -103,6 +107,14 @@ const DATA = JSON.parse(document.getElementById('data').textContent);
 const AXIS_H = 28, WS_H = 30, GROUP_H = 20, ANCHOR_H = 52, SESSION_H = 46;
 const PAD_PX = 24;
 const NOW = Date.parse(DATA.generated_at);
+// A session's project is its first repo's name, as claude-graph names it, so the
+// kit's name hash gives it the same color in both pages. A session that edited no
+// repo falls back to its working directory's name, rather than going grey.
+const baseName = (p) => (p || '').replace(/\/+$/, '').replace(/^.*\//, '');
+const projectOf = (s) => baseName((s.repos || [])[0]) || baseName(s.cwd) || '?';
+// Colors come from every workstream in the file, not the ones picked, so a project
+// keeps its color as the picker changes.
+const PROJECT_COLOR = TimelineKit.projectColors(DATA.workstreams.flatMap((w) => (w.frontier.sessions || []).map(projectOf)));
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -319,19 +331,23 @@ function render() {
     }
     const s = r.s, e = M.extra.get(s.id);
     const role = s.role || s.kind;
-    const color = { canonical: 'var(--canonical)', subagent: 'var(--subagent)' }[role] || 'var(--ancillary)';
+    // Hue says which project, as in claude-graph; the outline says the role. Canonical
+    // is solid and anything else a light fill inside a colored outline, which leaves
+    // fading free to mean filtered out.
+    const color = PROJECT_COLOR.get(projectOf(s));
+    const fill = role === 'canonical' ? color : `color-mix(in srgb, ${color} 22%, var(--panel))`;
     const t0 = ts(s.started), t1 = s.live ? NOW : ts(s.last_seen);
     const x0 = X(t0), x1 = Math.max(X(t1), x0 + 3), by = r.y + 9;
     const sub = M.subs.get(s.id) || [];
     labels.push(`<div class="row sess" style="height:${r.h}px" data-sid="${esc(s.id)}" data-tip="${esc(`${s.id} (click to copy)\n${role} · ${s.model || s.kind}\nstarted ${fmtTime(t0)}\npeak ctx ${kfmt(s.peak_context)} · ${s.compaction_count || 0} compactions${sub.length ? ` · ${sub.length} subagents` : ''}\n${(s.prs || []).length} PRs\n\n${short(e.opening, 400)}`)}">`
-      + `<span class="t" style="color:${color}">${esc(s.id.slice(0, 8))} <span class="chip${s.live ? ' live' : ''}">${esc(s.live ? 'live' : role)}</span></span>`
+      + `<span class="t"><i class="role${role === 'canonical' ? ' canon' : ''}" style="--c:${color}"></i>${esc(s.id.slice(0, 8))} <span class="pj">${esc(projectOf(s))}</span> <span class="chip${s.live ? ' live' : ''}">${esc(s.live ? 'live' : role)}</span></span>`
       + `<span class="d">${esc(short(e.opening, 80) || '—')}</span></div>`);
 
     for (const iv of s.intervals || []) {
       const a = ts(iv.at), b = Math.min(ts(iv.released_at) || Infinity, ts(iv.expires) || Infinity, NOW);
       svg.push(`<rect x="${X(a)}" y="${by + 13}" width="${Math.max(2, X(b) - X(a))}" height="3" rx="1.5" fill="var(--claim)" data-tip="${esc(`canonical claim from ${fmtTime(a)}${iv.released_at ? `\nreleased ${fmtTime(ts(iv.released_at))}` : `\nexpires ${iv.expires}`}\n${iv.note || ''}`)}"/>`);
     }
-    svg.push(`<rect x="${x0}" y="${by}" width="${x1 - x0}" height="10" rx="5" fill="${color}" opacity=".38" data-tip="${esc(`${s.id.slice(0, 8)} · ${fmtTime(t0)} → ${s.live ? 'now (live)' : fmtTime(t1)}`)}"/>`);
+    svg.push(`<rect x="${x0}" y="${by}" width="${x1 - x0}" height="10" rx="5" fill="${fill}" stroke="${color}" stroke-width="1.5" data-tip="${esc(`${s.id.slice(0, 8)} · ${projectOf(s)} · ${role}\n${fmtTime(t0)} → ${s.live ? 'now (live)' : fmtTime(t1)}`)}"/>`);
     if (s.live) svg.push(`<circle cx="${x1}" cy="${by + 5}" r="4" fill="var(--live)"><animate attributeName="opacity" values="1;.3;1" dur="2s" repeatCount="indefinite"/></circle>`);
     if (state.tools) for (const [at, tool, cmd] of s.last_tools || []) {
       svg.push(`<circle cx="${X(ts(at))}" cy="${by + 5}" r="1.8" fill="var(--tool)" data-tip="${esc(`${fmtTime(ts(at))} ${tool}\n${cmd}`)}"/>`);
@@ -416,11 +432,11 @@ function details(M) {
 
 function legend() {
   const items = [
-    ['var(--canonical)', 'canonical session'], ['var(--ancillary)', 'ancillary session'], ['var(--subagent)', 'subagent'],
+    ['var(--ink)', 'canonical session (solid; hue = project)'], ['ROLE_OUTLINE', 'ancillary session (outlined)'], ['var(--subagent)', 'subagent'],
     ['var(--prompt)', 'prompt'], ['var(--compact)', 'latest lifecycle event (compaction, resume)'], ['var(--claim)', 'canonical claim'],
     ['var(--message)', 'message'], ['var(--merged)', 'merged PR'], ['var(--open)', 'open PR'], ['repeating-linear-gradient(45deg, var(--faint) 0 2px, transparent 2px 5px)', 'idle gap (collapsed)'],
   ];
-  $('legend').innerHTML = items.map(([c, t]) => `<span><i style="background:${c};border:1px solid var(--faint)"></i>${esc(t)}</span>`).join('')
+  $('legend').innerHTML = items.map(([c, t]) => `<span><i style="${c === 'ROLE_OUTLINE' ? 'background:color-mix(in srgb, var(--ink) 22%, var(--panel));border:1.5px solid var(--ink)' : `background:${c};border:1px solid var(--faint)`}"></i>${esc(t)}</span>`).join('')
     + `<span>generated ${esc(fmtTime(NOW))}</span>`;
 }
 

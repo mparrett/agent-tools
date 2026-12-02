@@ -174,3 +174,43 @@ def test_review_fixes_claims_clamp_legacy_compress_and_startless_subagents(real_
     finally:
         b.close()
         p.stop()
+
+
+def test_sessions_wear_their_project_hue_and_role_by_outline(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    sessions = [
+        {
+            "id": "a" * 36,
+            "kind": "claude",
+            "role": "canonical",
+            "repos": ["/x/alpha"],
+            "cwd": "/x/alpha",
+            "started": "2026-07-01T09:00:00Z",
+            "last_seen": "2026-07-01T10:00:00Z",
+        },
+        # Edited no repo: named for its working directory, not left grey.
+        {
+            "id": "b" * 36,
+            "kind": "claude",
+            "role": "ancillary",
+            "repos": [],
+            "cwd": "/x/beta/",
+            "started": "2026-07-01T09:30:00Z",
+            "last_seen": "2026-07-01T10:30:00Z",
+        },
+    ]
+    html = timeline.render([_show("w", sessions)], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        want = page.evaluate("Object.fromEntries(TimelineKit.projectColors(['alpha', 'beta']))")
+        bars = page.locator("rect[stroke-width='1.5'][data-tip]")
+        assert bars.count() == 2
+        canon, anc = bars.nth(0), bars.nth(1)
+        assert canon.get_attribute("fill") == canon.get_attribute("stroke") == want["alpha"]
+        assert anc.get_attribute("stroke") == want["beta"]
+        assert anc.get_attribute("fill").startswith(f"color-mix(in srgb, {want['beta']} 22%")
+        assert page.locator(".labels .pj").all_text_contents() == ["alpha", "beta"]
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()

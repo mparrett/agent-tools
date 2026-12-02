@@ -172,3 +172,63 @@ def test_claude_graph_page_draws_and_switches_the_axis(browser):
     assert page.evaluate("localStorage.getItem('timeline-kit-ends')") == "now"
     assert page.errors == []
     page.close()
+
+
+# ------------------------------------------------------------------ project colors
+COLORS = "names => Object.fromEntries(TimelineKit.projectColors(names))"
+
+
+def _slot(kit, name):
+    return kit.evaluate("n => TimelineKit.hashSlot(n)", name)
+
+
+def _distinct_names(kit, n):
+    """Names whose hashed slots differ, so none of them has to move."""
+    out, slots = [], set()
+    for i in range(200):
+        name = f"proj{i}"
+        if (s := _slot(kit, name)) not in slots:
+            out.append(name)
+            slots.add(s)
+        if len(out) == n:
+            return out
+    raise AssertionError("ran out of names")
+
+
+def test_a_project_keeps_its_color_whatever_else_is_shown(kit):
+    a, b, c = _distinct_names(kit, 3)
+    alone = kit.evaluate(COLORS, [a])[a]
+    assert kit.evaluate(COLORS, [c, b, a])[a] == alone
+    palette = kit.evaluate("TimelineKit.PALETTE")
+    assert alone == palette[_slot(kit, a)]
+
+
+def test_two_names_on_one_slot_get_different_colors(kit):
+    by_slot = {}
+    for i in range(200):
+        name = f"proj{i}"
+        by_slot.setdefault(_slot(kit, name), []).append(name)
+    first, second = next(v for v in by_slot.values() if len(v) > 1)[:2]
+    got = kit.evaluate(COLORS, [second, first])
+    assert got[first] != got[second]
+    # The name that sorts first keeps the hashed slot.
+    assert got[first] == kit.evaluate("TimelineKit.PALETTE")[_slot(kit, first)]
+
+
+def test_an_unknown_project_is_grey_and_takes_no_slot(kit):
+    got = kit.evaluate(COLORS, ["?", "proj0"])
+    assert got["?"] == kit.evaluate("TimelineKit.NO_PROJECT")
+    assert got["proj0"] == kit.evaluate("TimelineKit.PALETTE")[_slot(kit, "proj0")]
+    # Thirteen projects fill all twelve slots, and the thirteenth still gets a color.
+    many = kit.evaluate(COLORS, [f"proj{i}" for i in range(13)])
+    assert len(set(many.values())) == 12
+
+
+def test_claude_graph_colors_a_project_by_its_name(browser, kit):
+    page = _open(browser, render_html(_doc()))
+    try:
+        fill = page.locator("rect.seg").first.get_attribute("fill")
+        assert fill == kit.evaluate("TimelineKit.PALETTE")[_slot(kit, "repo")]
+        assert page.errors == []
+    finally:
+        page.close()
