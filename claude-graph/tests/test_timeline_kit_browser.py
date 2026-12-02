@@ -290,3 +290,71 @@ def test_a_legacy_choice_moves_to_the_shared_key(kit):
         == "dark"
     )
     assert kit.evaluate("() => localStorage.getItem('timeline-kit-theme')") == "dark"
+
+
+def _ten_days():
+    from claude_graph.export import graph_to_doc
+    from claude_graph.graph import SessionRecord, build_session_graph
+
+    def rec(i, day):
+        a, b = f"2026-07-{day:02d}T09:00:00Z", f"2026-07-{day:02d}T17:00:00Z"
+        return SessionRecord(id=f"s{i:07d}", repos=["/x/repo"], start=a, end=b, segments=[(a, b)])
+
+    return graph_to_doc(
+        build_session_graph([rec(i, d) for i, d in enumerate(range(1, 11))]), window_total=10
+    )
+
+
+@pytest.mark.parametrize("days", [1, 3, 7])
+def test_a_zoom_preset_fits_the_last_days_to_the_view(browser, days):
+    page = _open(browser, render_html(_ten_days()))
+    page.evaluate(
+        "TimelineKit.saveSetting('idle', 'show'); TimelineKit.saveSetting('ends', 'last')"
+    )
+    page.reload()
+    page.click(f"#zpresets button[data-days='{days}']")
+    # The moment at the chart's left margin, as seen through the scrolled wrap.
+    shown = page.evaluate(
+        """() => {
+          const wrap = document.getElementById("chartwrap");
+          const edge = svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
+          return (t1 - msAt(LEFT - edge)) / 864e5;
+        }"""
+    )
+    assert shown == pytest.approx(days, rel=0.05)
+    assert page.locator("#zpresets button[aria-pressed='true']").get_attribute("data-days") == str(
+        days
+    )
+    page.click("#zin")  # any other zoom leaves the preset
+    assert page.locator("#zpresets button[aria-pressed='true']").count() == 0
+    assert page.errors == []
+    page.close()
+
+
+def test_a_zoom_preset_squeezes_a_gap_its_start_falls_in(browser):
+    """1d starts at 04:00 on the 10th, inside the night before: that night's hours there
+    are a collapsed band, so they must not count toward what the view has to fit."""
+    from claude_graph.export import graph_to_doc
+    from claude_graph.graph import SessionRecord, build_session_graph
+
+    def rec(i, a, b):
+        return SessionRecord(id=f"s{i:07d}", repos=["/x/repo"], start=a, end=b, segments=[(a, b)])
+
+    recs = [
+        rec(d, f"2026-07-{d:02d}T09:00:00Z", f"2026-07-{d:02d}T17:00:00Z") for d in range(1, 11)
+    ]
+    recs.append(rec(99, "2026-07-11T03:00:00Z", "2026-07-11T04:00:00Z"))
+    page = _open(browser, render_html(graph_to_doc(build_session_graph(recs), window_total=11)))
+    page.evaluate(
+        "TimelineKit.saveSetting('idle', 'collapse'); TimelineKit.saveSetting('ends', 'last')"
+    )
+    page.reload()
+    page.click("#zpresets button[data-days='1']")
+    span, room = page.evaluate(
+        """() => [x(t1) - x(t1 - 864e5),
+                  document.getElementById("chartwrap").clientWidth - LEFT - RIGHT]"""
+    )
+    # A moment inside a band sits somewhere across its fixed width, hence the slack.
+    assert abs(span - room) <= 30
+    assert page.errors == []
+    page.close()
