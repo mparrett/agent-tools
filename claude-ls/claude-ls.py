@@ -658,6 +658,12 @@ def parse_args():
         help="Don't derive/show where edits & PRs actually landed (faster)",
     )
     search_parser.add_argument(
+        "--subagents",
+        action="store_true",
+        help="List each subagent transcript that matches as its own row "
+        "(default: folded into the session that spawned it)",
+    )
+    search_parser.add_argument(
         "--resume",
         "-r",
         metavar="#|ID",
@@ -3996,6 +4002,50 @@ def _parse_date_arg(value: str, end_of_day: bool = False) -> Optional[float]:
     return dt.timestamp()
 
 
+def _fold_subagent_hits(
+    matches: List[Tuple[Path, Path, float]],
+    since_epoch: Optional[float] = None,
+    until_epoch: Optional[float] = None,
+) -> List[Tuple[Path, Path, float, List[Path]]]:
+    """Group content-search hits by the session that owns them.
+
+    One busy session can spawn dozens of subagents, and each matching transcript
+    was its own row, so a single session crowded everything else off the list.
+    A subagent can't be resumed anyway; its session is the thing a row is for.
+
+    Returns (project, session, time, hits), newest first. `hits` are the matching
+    transcripts, the session's own first when it matched itself, then its
+    subagents newest first. `time` is the latest of the session and its hits,
+    leaving out a session that didn't match and was written outside
+    --since/--until: the hits passed that window, the session file didn't.
+    A subagent whose session file is gone stays a row of its own: there is
+    nothing to fold it into.
+    """
+    groups: Dict[Path, Tuple[Path, List[Tuple[float, Path]]]] = {}
+    for proj, sess, mtime in matches:
+        owner = subagent_owner(sess)
+        key = owner if owner is not None and owner.exists() else sess
+        groups.setdefault(key, (proj, []))[1].append((mtime, sess))
+    folded = []
+    for key, (proj, hits) in groups.items():
+        hits.sort(key=lambda h: (h[1] != key, -h[0]))
+        latest = max(t for t, _ in hits)
+        if hits[0][1] != key:
+            try:
+                own = key.stat().st_mtime
+            except OSError:
+                own = None
+            if (
+                own is not None
+                and (since_epoch is None or own >= since_epoch)
+                and (until_epoch is None or own <= until_epoch)
+            ):
+                latest = max(latest, own)
+        folded.append((proj, key, latest, [h for _, h in hits]))
+    folded.sort(key=lambda f: -f[2])
+    return folded
+
+
 def search_content_mode(args, console: Optional[Console]):
     """Search for sessions containing query in conversation content.
 
@@ -4038,7 +4088,11 @@ def search_content_mode(args, console: Optional[Console]):
         # detectable in scripts (`search … -r 1`).
         sys.exit(1 if getattr(args, "resume", None) is not None else 0)
 
-    total = len(matches)
+    if getattr(args, "subagents", False):
+        groups = [(proj, sess, mtime, [sess]) for proj, sess, mtime in matches]
+    else:
+        groups = _fold_subagent_hits(matches, since_epoch, until_epoch)
+    total = len(groups)
     # -C shows the full multi-snippet block; default/brief show one snippet (still
     # computed for brief, to confirm a real prose hit and skip noise-only
     # sessions). A narrower window keeps the default snippet on one line.
@@ -4048,20 +4102,40 @@ def search_content_mode(args, console: Optional[Console]):
     snippet_width = width if force_context else min(width, 20)
 
     enriched: List[Tuple[Path, Path, float, List[Tuple[str, str]], Optional[datetime]]] = []
-    for proj, sess, mtime in matches:
+    # The transcripts behind each folded row: the note counts its subagents, and
+    # `-r <agent id>` still finds the session a folded agent belongs to.
+    row_hits: Dict[Path, List[Path]] = {}
+    for proj, sess, mtime, hits in groups:
         if len(enriched) >= count:  # checked first, so -n 0 / negative shows none
             break
-        snippets, first_at = get_session_matches_timed(
-            sess,
-            query,
-            max_matches=per_session,
-            case_sensitive=case_sensitive,
-            exclude_types=exclude_types,
-            include_types=include_types,
-            width=snippet_width,
-        )
+        snippets: List[Tuple[str, str]] = []
+        first_at: Optional[datetime] = None
+        prose_hits = []
+        # Every hit is read, not just enough to fill the snippets: the row's first
+        # time is the earliest match anywhere in the session.
+        for hit in hits:
+            got, at = get_session_matches_timed(
+                hit,
+                query,
+                max_matches=per_session,
+                case_sensitive=case_sensitive,
+                exclude_types=exclude_types,
+                include_types=include_types,
+                width=snippet_width,
+            )
+            if not got:
+                continue  # query only hit base64/excluded fields — not real prose
+            prose_hits.append(hit)
+            if hit != sess:
+                # A folded row's snippets come from several transcripts; say which.
+                agent = hit.stem.removeprefix("agent-")[:8]
+                got = [(f"{role} ⎇{agent}", text) for role, text in got]
+            snippets.extend(got[: per_session - len(snippets)])
+            if at is not None and (first_at is None or at < first_at):
+                first_at = at
         if not snippets:
-            continue  # query only hit base64/excluded fields — not real prose
+            continue
+        row_hits[sess] = prose_hits
         enriched.append((proj, sess, mtime, snippets, first_at))
 
     # -r picks a result and hands off to the resume machinery instead of listing.
@@ -4091,9 +4165,9 @@ def search_content_mode(args, console: Optional[Console]):
             # owns it, which is what can be resumed.
             needle = resume_sel.removeprefix("agent-")
             for _, row_sess, _, _, _ in enriched:
-                row_owner = subagent_owner(row_sess)
-                if row_owner and needle in row_sess.stem.removeprefix("agent-"):
-                    ident = row_owner.stem
+                agents = [h for h in row_hits[row_sess] if subagent_owner(h)]
+                if any(needle in h.stem.removeprefix("agent-") for h in agents):
+                    ident = (subagent_owner(row_sess) or row_sess).stem
                     break
         # resume_mode resolves the id, locates the anchoring dir, and runs the
         # tmux safety check, and prints the commands rather than running them.
@@ -4138,16 +4212,31 @@ def search_content_mode(args, console: Optional[Console]):
         idx_str = f"{row_i:>{idx_w}}"
         proj_name = format_project_identifier(proj.name)
         owner = subagent_owner(sess)
-        sub_note = f"  ⎇ subagent of {owner.stem[:8]}" if owner else ""
+        n_agents = sum(1 for h in row_hits[sess] if h != sess)
+        if owner:
+            sub_note = f"  ⎇ subagent of {owner.stem[:8]}"
+        elif n_agents:
+            # "+N" when the session matched too; "in N" when only its agents did,
+            # so a row whose snippet came from a subagent says so.
+            plural = "s" if n_agents != 1 else ""
+            sign = "+" if row_hits[sess][0] == sess else "in "
+            sub_note = f"  ⎇ {sign}{n_agents} subagent{plural}"
+        else:
+            sub_note = ""
         # Only shown rows are read, and only with the flag, so plain search
         # costs what it did. A subagent's transcript has no titles; the row
         # stands for its session, so the name is the session's.
         name = _trim_name(session_name(owner or sess)) if with_names else ""
+        # -v names every transcript behind the row, so a snippet from a folded
+        # subagent points at a file that holds it.
+        verbose_paths = [
+            str(p).replace(str(Path.home()), "~", 1)
+            for p in [sess, *(h for h in row_hits[sess] if h != sess)]
+        ]
         if force_context:
             # Expanded: full id, working dir, where edits/PRs landed, all snippets.
             working_dir = project_folder_to_cwd(proj.name)
             time_str = _search_times(first_at, mtime, expanded=True)
-            path_display = str(sess).replace(str(Path.home()), "~", 1)
             work_line = ""
             if show_work:
                 entries = load_raw_entries(str(sess))
@@ -4161,7 +4250,8 @@ def search_content_mode(args, console: Optional[Console]):
                 if work_line:
                     print(f"    ↳ {work_line}")
                 if verbose:
-                    print(f"    -> {path_display}")
+                    for path_display in verbose_paths:
+                        print(f"    -> {path_display}")
                 for role, snippet in snippets:
                     print(f"    [{role}] {snippet}")
             else:
@@ -4181,12 +4271,13 @@ def search_content_mode(args, console: Optional[Console]):
                     wtext.append(work_line, style="green")
                     console.print(wtext)
                 if verbose:
-                    path_text = Text()
-                    path_text.append("    -> ", style="dim")
-                    path_text.append(path_display, style="dim blue")
-                    console.print(path_text)
+                    for path_display in verbose_paths:
+                        path_text = Text()
+                        path_text.append("    -> ", style="dim")
+                        path_text.append(path_display, style="dim blue")
+                        console.print(path_text)
                 for role, snippet in snippets:
-                    role_style = _ROLE_STYLES.get(role, "white")
+                    role_style = _ROLE_STYLES.get(role.split()[0], "white")
                     ctx = Text()
                     ctx.append("    ", style="dim")
                     ctx.append(f"[{role}] ", style=role_style)
@@ -4207,7 +4298,8 @@ def search_content_mode(args, console: Optional[Console]):
                     line += f"  {snippet}"
                 print(line)
                 if verbose:
-                    print(f"    -> {str(sess).replace(str(Path.home()), '~', 1)}")
+                    for path_display in verbose_paths:
+                        print(f"    -> {path_display}")
             else:
                 text = Text()
                 text.append(f"{idx_str}  ", style="dim cyan")
@@ -4222,10 +4314,11 @@ def search_content_mode(args, console: Optional[Console]):
                     _append_highlighted(text, snippet)
                 console.print(text)
                 if verbose:
-                    path_text = Text()
-                    path_text.append("    -> ", style="dim")
-                    path_text.append(str(sess).replace(str(Path.home()), "~", 1), style="dim blue")
-                    console.print(path_text)
+                    for path_display in verbose_paths:
+                        path_text = Text()
+                        path_text.append("    -> ", style="dim")
+                        path_text.append(path_display, style="dim blue")
+                        console.print(path_text)
 
     # Footer: report the full breadth and how to narrow / expand. `total` is the
     # number of sessions whose text contains the query (ripgrep's -l count) — an
