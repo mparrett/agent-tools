@@ -126,6 +126,9 @@ const save = () => { try { localStorage.setItem('ws-timeline', JSON.stringify(st
 // `sel` holds indices into DATA.workstreams, kept in DATA order; `collapsed` holds names.
 // idle / over / ends live in the timeline kit, shared with claude-graph's page.
 const axisSet = TimelineKit.loadSettings();
+// The "compress idle gaps" checkbox this replaces saved into the page's own entry;
+// an unchecked box carries over until the kit's idle setting is chosen.
+try { if (localStorage.getItem('timeline-kit-idle') == null && store.compress === false) axisSet.idle = 'show'; } catch {}
 const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1 };
 const nameOf = (i) => DATA.workstreams[i].frontier.workstream.name || DATA.workstreams[i].frontier.workstream.id;
 const models = new Map();
@@ -193,7 +196,11 @@ function model(show) {
 // as moments of activity, so one between two sessions splits the gap they leave.
 function activityOf(Ms) {
   const intervals = [];
-  const span = (a, b) => { if (!isNaN(a)) intervals.push([a, isNaN(b) ? a : Math.max(a, b)]); };
+  // An end without a start (a subagent whose start went unrecorded) still marks a moment.
+  const span = (a, b) => {
+    if (isNaN(a)) a = b;
+    if (!isNaN(a)) intervals.push([a, isNaN(b) ? a : Math.max(a, b)]);
+  };
   const point = (t) => span(t, t);
   for (const M of Ms) {
     for (const s of M.top) {
@@ -246,7 +253,9 @@ function render() {
   const shown = Ms.filter((M) => !(multi && state.collapsed.has(M.F.workstream.name)));
   const scaled = shown.length ? shown : Ms;
   const sc = scaleFor(scaled);
-  const X = sc.x;
+  // Marks that are not activity (a claim still open when the page was written) can
+  // reach past the axis; they stop at its ends. NaN stays NaN.
+  const X = (t) => sc.x(Math.min(Math.max(t, sc.t0), sc.t1));
 
   // Rows, per workstream: a header when several are shown, anchor lanes per
   // repo, then one lane per top-level session. A session attached to two

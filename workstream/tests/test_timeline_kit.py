@@ -91,3 +91,74 @@ def test_page_collapses_the_quiet_stretch_between_sessions():
         assert page.locator(".tk-gap").count() == 0
         assert errors == []
         b.close()
+
+
+def _page(sync_api, html, init_script=None):
+    p = sync_api.sync_playwright().start()
+    b = p.chromium.launch()
+    page = b.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)))
+    if init_script:
+        page.add_init_script(init_script)
+    origin = "http://ws.test/"
+    page.route(origin, lambda route: route.fulfill(body=html, content_type="text/html"))
+    page.goto(origin)
+    return p, b, page
+
+
+def test_review_fixes_claims_clamp_legacy_compress_and_startless_subagents():
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    parent = "a" * 36
+    sessions = [
+        {
+            "id": parent,
+            "kind": "claude",
+            "role": "canonical",
+            "started": "2026-07-01T09:00:00Z",
+            "last_seen": "2026-07-01T10:00:00Z",
+            # Never released, and the page is written long after: not activity.
+            "intervals": [{"at": "2026-07-01T09:00:00Z", "expires": "2026-07-01T23:00:00Z"}],
+        },
+        # Its start went unrecorded; its last-seen still marks 14:00 as active.
+        {
+            "id": "c" * 36,
+            "kind": "subagent",
+            "parent_id": parent,
+            "last_seen": "2026-07-01T14:00:00Z",
+        },
+        {
+            "id": "b" * 36,
+            "kind": "claude",
+            "role": "ancillary",
+            "started": "2026-07-01T18:00:00Z",
+            "last_seen": "2026-07-01T19:00:00Z",
+        },
+    ]
+    html = timeline.render([_show("w", sessions)], datetime(2026, 7, 2, tzinfo=timezone.utc))
+
+    p, b, page = _page(sync_api, html)
+    try:
+        # 10:00→14:00 and 14:00→18:00, not one 8h gap over the subagent.
+        assert page.locator(".tk-gap").count() == 2
+        width = float(page.locator(".scroll svg").get_attribute("width"))
+        claim = page.locator("rect[fill='var(--claim)']")
+        assert float(claim.get_attribute("x")) + float(claim.get_attribute("width")) <= width
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+    p, b, page = _page(
+        sync_api, html, "localStorage.setItem('ws-timeline', JSON.stringify({compress: false}))"
+    )
+    try:
+        assert page.locator(".tk-gap").count() == 0
+        assert (
+            page.locator("#tk-idle button[aria-pressed='true']").get_attribute("data-value")
+            == "show"
+        )
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
