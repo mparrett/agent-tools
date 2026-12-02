@@ -259,8 +259,7 @@ __KIT_CSS__
   <span id="axis-controls" style="display: contents"></span>
   <span class="zoom">
     <span class="meta">zoom:</span>
-    <button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button>
-    <button id="zin" title="zoom the time axis in (or ⌘/Ctrl + scroll, or pinch)">+</button>
+    <span class="seg-toggle"><button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button><button id="zin" title="zoom the time axis in (or ⌘/Ctrl + scroll, or pinch)">+</button></span>
   </span>
 </div>
 <div class="legend" id="legend"><span class="meta">projects:</span></div>

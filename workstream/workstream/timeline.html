@@ -88,11 +88,11 @@ svg a { cursor: pointer; }
       <button id="pickbtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="menu" id="menu" hidden></div>
     </div>
-    <button id="zin" title="Zoom in">+</button>
-    <button id="zout" title="Zoom out">−</button>
-    <button id="zfit" title="Fit to width">Fit</button>
+    <span class="tk-control"><span class="tk-control-label">zoom:</span><span class="seg-toggle">
+      <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to width">fit</button>
+    </span></span>
     <span id="axis-controls" style="display: contents"></span>
-    <label><input type="checkbox" id="tools"> tool calls</label>
+    <span class="tk-control"><span class="tk-control-label">tool calls:</span><span id="tools"></span></span>
   </div>
   <div class="board" id="board"></div>
   <div class="legend" id="legend"></div>
@@ -520,10 +520,10 @@ function init() {
   state.sel = selFromHash();
   for (const box of menu.querySelectorAll('input[data-i]')) box.checked = state.sel.includes(+box.dataset.i);
   window.onhashchange = () => select(selFromHash());
-  $('tools').checked = state.tools;
   TimelineKit.axisControls($('axis-controls'), axisSet, () => render());
   TimelineKit.markControls($('axis-controls'), axisSet, () => { state.keepScroll = true; render(); legend(); });
-  $('tools').onchange = (e) => { state.tools = store.tools = e.target.checked; save(); state.keepScroll = true; render(); };
+  TimelineKit.segToggle($('tools'), [['on', 'on', 'a dot at each recent tool call'], ['off', 'off', 'hide tool calls']], state.tools ? 'on' : 'off',
+    (v) => { state.tools = store.tools = v === 'on'; save(); state.keepScroll = true; render(); });
   $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
   $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };
   $('zfit').onclick = () => { state.zoom = 1; render(); };
