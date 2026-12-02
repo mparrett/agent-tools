@@ -31,7 +31,14 @@ def real_cache(monkeypatch):
         monkeypatch.setenv("XDG_CACHE_HOME", REAL_XDG_CACHE)
 
 
-@pytest.mark.parametrize("name", ["timeline_kit.js", "timeline_kit.css"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "timeline_kit.js",
+        "timeline_kit.css",
+        *(f"fonts/{p.name}" for p in sorted((CANON / "fonts").iterdir())),
+    ],
+)
 def test_kit_copy_matches_claude_graph(name):
     assert (PKG / name).read_bytes() == (CANON / name).read_bytes(), (
         f"workstream/workstream/{name} has drifted from claude-graph's; run `just sync-timeline-kit`"
@@ -392,3 +399,9 @@ def test_collapse_all_folds_a_workstream_known_only_by_id(real_cache):
 def test_render_refuses_an_unknown_start():
     with pytest.raises(ValueError):
         timeline.render([], datetime(2026, 7, 2, tzinfo=timezone.utc), start="All")
+
+
+def test_render_inlines_the_fonts():
+    page = timeline.render([], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    assert timeline.FONTS_MARKER not in page
+    assert page.count("data:font/woff2;base64,") == 2

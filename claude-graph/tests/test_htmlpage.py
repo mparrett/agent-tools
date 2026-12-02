@@ -96,3 +96,10 @@ def test_a_kit_marker_in_the_document_is_left_alone():
     page = render_html(_doc(first_user="__KIT_JS__ __KIT_CSS__"))
     firsts = {s.get("first_user") for s in _embedded(page)["sessions"]}
     assert "__KIT_JS__ __KIT_CSS__" in firsts
+
+
+def test_page_inlines_the_kit_fonts():
+    page = render_html(_doc())
+    assert "/*__TK_FONTS__*/" not in page
+    assert page.count("data:font/woff2;base64,") == 2
+    assert '"Atkinson Hyperlegible Next"' in page

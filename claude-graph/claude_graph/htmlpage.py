@@ -13,6 +13,7 @@ assigns it through `textContent`, and the embed escapes `<`, `>` and `&` so a
 prompt containing `</script>` cannot end the data block early.
 """
 
+import base64
 import html
 import json
 from pathlib import Path
@@ -21,6 +22,27 @@ from pathlib import Path
 # copies; workstream carries synced ones (see timeline_kit.js).
 KIT_JS = Path(__file__).with_name("timeline_kit.js")
 KIT_CSS = Path(__file__).with_name("timeline_kit.css")
+# The kit's typefaces (SIL OFL, licenses beside them), Latin subsets with a weight
+# axis. workstream carries the same files; a drift test holds them equal.
+FONTS = Path(__file__).with_name("fonts")
+FONT_FILES = {
+    "Atkinson Hyperlegible Next": "atkinson-hyperlegible-next-latin-wght-normal.woff2",
+    "Atkinson Hyperlegible Mono": "atkinson-hyperlegible-mono-latin-wght-normal.woff2",
+}
+
+
+def font_faces() -> str:
+    """@font-face rules with each font inlined, so the page needs no network or install
+    and looks the same on any machine. Glyphs outside the subset fall back per glyph."""
+    rules = []
+    for family, name in FONT_FILES.items():
+        data = base64.b64encode((FONTS / name).read_bytes()).decode("ascii")
+        rules.append(
+            f'@font-face {{ font-family: "{family}"; font-weight: 200 800; font-display: swap;'
+            f' src: url(data:font/woff2;base64,{data}) format("woff2"); }}'
+        )
+    return "\n".join(rules)
+
 
 _TEMPLATE = r"""<!doctype html>
 <html lang="en">
@@ -38,34 +60,33 @@ try {
 </script>
 <style>
 :root {
-  --bg: #fbfbfa; --fg: #1f2328; --muted: #6b7280; --rule: #e5e7eb; --panel: #ffffff;
-  --span: #d1d5db; --hl: #111827; --sel: #2563eb;
+  /* Neutrals come from the timeline kit, shared with workstream's page. */
+  --bg: var(--tk-bg); --fg: var(--tk-ink); --muted: var(--tk-muted); --rule: var(--tk-rule);
+  --panel: var(--tk-panel); --hl: var(--tk-ink);
+  --span: #d3cec4; --sel: #2563eb;
 }
 /* The theme toggle sets data-theme; "auto" removes it and the OS preference decides. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #111315; --fg: #e6e6e6; --muted: #9aa0a6; --rule: #2a2e33; --panel: #181b1f;
-    --span: #3a3f45; --hl: #f5f5f5; --sel: #60a5fa;
+    --span: #45433e; --sel: #60a5fa;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #111315; --fg: #e6e6e6; --muted: #9aa0a6; --rule: #2a2e33; --panel: #181b1f;
-  --span: #3a3f45; --hl: #f5f5f5; --sel: #60a5fa;
+  --span: #45433e; --sel: #60a5fa;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
 header { padding: 16px 20px 8px; display: flex; justify-content: space-between;
   align-items: flex-start; gap: 12px; }
-h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
-.sub { color: var(--muted); font-size: 13px; }
+h1 { font-size: var(--tk-fs-xl); margin: 0 0 4px; font-weight: 600; }
+.sub { color: var(--muted); font-size: var(--tk-fs); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 20px; }
 .controls .zoom { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
 .controls input, .controls select, .controls button {
-  font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--rule);
-  border-radius: 6px; background: var(--panel); color: var(--fg); }
+  font: inherit; font-size: var(--tk-fs); padding: 4px 8px; border: 1px solid var(--rule);
+  border-radius: var(--tk-radius); background: var(--panel); color: var(--fg); }
 .controls button { cursor: pointer; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 20px 10px; font-size: 12px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 20px 10px; font-size: var(--tk-fs-sm); color: var(--muted); }
 .legend button { font: inherit; color: inherit; background: transparent; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px; }
 .legend button[aria-pressed="true"] { color: var(--fg); border-color: var(--c, var(--sel));
@@ -85,10 +106,10 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
    wider, the auto margin collapses to 0 and scrolling is unchanged. */
 #chart { display: block; margin-left: auto; }
 #frontier { position: relative; flex: 0 0 240px; border-left: 1px solid var(--rule); }
-#frontier .fh { position: absolute; top: 0; left: 8px; right: 8px; height: 20px; font-size: 11px;
+#frontier .fh { position: absolute; top: 0; left: 8px; right: 8px; height: 20px; font-size: var(--tk-fs-xs);
   color: var(--muted); line-height: 20px; }
 #frontier .fr { position: absolute; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center;
-  gap: 2px 6px; padding: 0 8px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+  gap: 2px 6px; padding: 0 8px; font-size: var(--tk-fs-sm); cursor: pointer; white-space: nowrap; overflow: hidden; }
 #frontier .fr:hover { background: color-mix(in srgb, var(--sel) 8%, var(--panel)); }
 #frontier .fr.dim { opacity: .3; }
 /* Closed rows stay on one line (wrapping would hide the time on the clipped second
@@ -99,19 +120,19 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
    every other row stays level with its lane. */
 #frontier .fr.on { background: color-mix(in srgb, var(--sel) 16%, var(--panel)); z-index: 3;
   padding: 4px 8px 6px; box-shadow: 0 6px 14px rgba(0,0,0,.18); }
-#frontier .fchip { flex: none; width: 12ch; overflow: hidden; text-overflow: ellipsis; font-size: 11px;
+#frontier .fchip { flex: none; width: 12ch; overflow: hidden; text-overflow: ellipsis; font-size: var(--tk-fs-xs);
   padding: 0 6px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 60%, var(--rule));
   background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--fg); }
 #frontier .fchip::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   margin-right: 4px; vertical-align: 0; background: var(--c); }
 #frontier .fq { flex-basis: 100%; white-space: normal; color: var(--muted); line-height: 1.35;
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-#frontier .ftog { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0;
+#frontier .ftog { font: inherit; font-size: var(--tk-fs-xs); color: var(--muted); background: none; border: 0;
   padding: 0; cursor: pointer; }
 #frontier .ftog:hover { color: var(--fg); }
 #frontier .fh { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 #frontier .fmode { display: inline-flex; }
-#frontier .fmode button { font: inherit; font-size: 10px; color: var(--muted); background: none; cursor: pointer;
+#frontier .fmode button { font: inherit; font-size: var(--tk-fs-xs); color: var(--muted); background: none; cursor: pointer;
   border: 1px solid var(--rule); padding: 0 5px; margin-left: -1px; line-height: 16px; }
 #frontier .fmode button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
 #frontier .fmode button:last-child { border-radius: 0 4px 4px 0; }
@@ -120,15 +141,15 @@ h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
 #frontier .flist { position: absolute; top: 24px; left: 0; right: 0; bottom: 0; overflow-y: auto; }
 #frontier.flow .fr { position: relative; left: auto; right: auto; top: auto; }
 #frontier.flow .fr.on { box-shadow: none; }
-#frontier .fgh { display: flex; align-items: center; gap: 6px; padding: 8px 8px 2px; font-size: 11px; }
+#frontier .fgh { display: flex; align-items: center; gap: 6px; padding: 8px 8px 2px; font-size: var(--tk-fs-xs); }
 #frontier .fgh .fchip { width: auto; max-width: 16ch; white-space: nowrap; }
 #frontier .fempty { padding: 8px; }
 #frontier .fgh.pinned { position: absolute; left: 0; right: 0; height: 22px; padding: 0 8px; }
 /* rows: compact. A pinned project header takes one lane, so it shrinks with it. */
-.compact #frontier .fr { font-size: 11px; }
-.compact #frontier .fchip { font-size: 10px; line-height: 1.2; padding-top: 0; padding-bottom: 0; }
-.compact #frontier .fgh.pinned { font-size: 10px; }
-#frontier .falign { font: inherit; font-size: 10px; color: var(--muted); background: none; cursor: pointer;
+.compact #frontier .fr { font-size: var(--tk-fs-xs); }
+.compact #frontier .fchip { font-size: var(--tk-fs-xs); line-height: 1.2; padding-top: 0; padding-bottom: 0; }
+.compact #frontier .fgh.pinned { font-size: var(--tk-fs-xs); }
+#frontier .falign { font: inherit; font-size: var(--tk-fs-xs); color: var(--muted); background: none; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; line-height: 16px; }
 #frontier .falign[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
 g.lit { opacity: 1; }
@@ -162,23 +183,23 @@ g.lit .seg { stroke: var(--sel); stroke-width: 2; }
 #frontier.collapsed .fh { left: 0; right: 0; text-align: center; }
 #frontier.collapsed .fr, #frontier.collapsed .fr.on { justify-content: center; padding: 0; box-shadow: none; }
 #frontier.collapsed .fr > :not(.fchip) { display: none; }
-.pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; cursor: pointer; }
+.pill { font-family: var(--tk-mono); font-size: var(--tk-fs-xs); cursor: pointer; }
 span.pill { padding: 0 6px; border-radius: 999px; border: 1px solid var(--rule);
   background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--fg); }
 g.pill rect { fill: var(--panel); fill-opacity: .8; stroke: var(--rule); }
-g.pill text { fill: var(--fg); font-size: 10px; }
-.key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 20px; font-size: 12px; color: var(--muted);
+g.pill text { fill: var(--fg); font-size: var(--tk-fs-xs); }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 20px; font-size: var(--tk-fs-sm); color: var(--muted);
   border-bottom: 1px solid var(--rule); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 .key svg { overflow: visible; }
 /* The timeline kit (timeline_kit.css, inlined below) draws the axis and the segmented
    toggles in this page's colors. */
-:root { --tk-rule: var(--rule); --tk-muted: var(--muted); --tk-fg: var(--fg); --tk-accent: var(--sel); --tk-panel: var(--panel); }
+:root { --tk-accent: var(--sel); }
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg);
-  color: var(--bg); padding: 6px 12px; border-radius: 6px; font-size: 12px; opacity: 0;
+  color: var(--bg); padding: 6px 12px; border-radius: var(--tk-radius); font-size: var(--tk-fs-sm); opacity: 0;
   transition: opacity .2s; pointer-events: none; z-index: 20; user-select: all; }
 #toast.show { opacity: .92; pointer-events: auto; }
-svg text { fill: var(--muted); font-size: 11px; }
+svg text { fill: var(--muted); font-size: var(--tk-fs-xs); }
 .grid { stroke: var(--rule); }
 .span { stroke: var(--span); stroke-width: 2; }
 /* wakes: mark. Stripes over a bar's automated stretch, in the page background. */
@@ -190,14 +211,14 @@ svg text { fill: var(--muted); font-size: 11px; }
 .edge.ambient { stroke-width: 1.2; opacity: .3; cursor: help; }
 .edge.ambient:hover { stroke-width: 2.5; opacity: 1; }
 .hright { display: inline-flex; gap: 8px; align-items: flex-start; flex: none; }
-#help { font: inherit; font-size: 12px; width: 26px; height: 24px; border: 1px solid var(--rule); border-radius: 999px;
+#help { font: inherit; font-size: var(--tk-fs-sm); width: 26px; height: 24px; border: 1px solid var(--rule); border-radius: 999px;
   background: var(--panel); color: var(--fg); cursor: pointer; }
 #guide { max-width: 640px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); color: var(--fg);
-  padding: 16px 22px; font-size: 13px; line-height: 1.5; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  padding: 16px 22px; font-size: var(--tk-fs); line-height: 1.5; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
 #guide::backdrop { background: rgba(0,0,0,.3); }
-#guide h2 { font-size: 16px; margin: 0 0 6px; } #guide h3 { font-size: 13px; margin: 14px 0 4px; }
+#guide h2 { font-size: var(--tk-fs-lg); margin: 0 0 6px; } #guide h3 { font-size: var(--tk-fs); margin: 14px 0 4px; }
 #guide ul { padding-left: 18px; margin: 4px 0; } #guide li { margin: 3px 0; } #guide p { margin: 4px 0; }
-#guide .gclose { position: absolute; top: 8px; right: 10px; font-size: 18px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+#guide .gclose { position: absolute; top: 8px; right: 10px; font-size: var(--tk-fs-xl); background: none; border: 0; color: var(--muted); cursor: pointer; }
 .dim { opacity: .18; }
 .chosen .seg { stroke: var(--hl); stroke-width: 1.5; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 0; }
@@ -211,19 +232,19 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 .row:hover { background: color-mix(in srgb, var(--sel) 8%, transparent); }
 .row.on { background: color-mix(in srgb, var(--sel) 16%, transparent); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); align-self: center; flex: none; }
-.id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.meta { color: var(--muted); font-size: 12px; }
+.id { font-family: var(--tk-mono); font-size: var(--tk-fs-sm); }
+.meta { color: var(--muted); font-size: var(--tk-fs-sm); }
 .quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.daysep { color: var(--muted); font-size: 12px; font-weight: 600; padding: 12px 4px 4px; }
-#detail h2 { font-size: 15px; margin: 0 0 6px; font-family: ui-monospace, Menlo, monospace; }
-#detail dl { display: grid; grid-template-columns: 84px 1fr; gap: 4px 8px; margin: 8px 0; font-size: 13px; }
+.daysep { color: var(--muted); font-size: var(--tk-fs-sm); font-weight: 600; padding: 12px 4px 4px; }
+#detail h2 { font-size: var(--tk-fs-lg); margin: 0 0 6px; font-family: var(--tk-mono); }
+#detail dl { display: grid; grid-template-columns: 84px 1fr; gap: 4px 8px; margin: 8px 0; font-size: var(--tk-fs); }
 #detail dt { color: var(--muted); }
 #detail dd { margin: 0; overflow-wrap: anywhere; }
-#detail .q { white-space: pre-wrap; font-size: 13px; border-left: 3px solid var(--rule); padding-left: 8px; margin: 8px 0; }
-#detail ul { padding-left: 18px; margin: 4px 0; font-size: 13px; }
+#detail .q { white-space: pre-wrap; font-size: var(--tk-fs); border-left: 3px solid var(--rule); padding-left: 8px; margin: 8px 0; }
+#detail ul { padding-left: 18px; margin: 4px 0; font-size: var(--tk-fs); }
 #detail a { color: var(--sel); cursor: pointer; text-decoration: underline; }
 #tip { position: fixed; pointer-events: none; background: var(--panel); color: var(--fg);
-  border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; font-size: 12px;
+  border: 1px solid var(--rule); border-radius: var(--tk-radius); padding: 6px 8px; font-size: var(--tk-fs-sm);
   max-width: 360px; box-shadow: 0 4px 16px rgba(0,0,0,.15); display: none; z-index: 10; }
 __KIT_CSS__
 </style>
@@ -1223,6 +1244,7 @@ def _embed(doc) -> str:
 def render_html(doc, *, title="claude-graph timeline") -> str:
     """The whole page, as one string. The kit goes in first: a title or document that
     happened to contain a marker must not have the kit spliced into it."""
-    page = _TEMPLATE.replace("__KIT_CSS__", KIT_CSS.read_text(encoding="utf-8"))
+    kit_css = KIT_CSS.read_text(encoding="utf-8").replace("/*__TK_FONTS__*/", font_faces(), 1)
+    page = _TEMPLATE.replace("__KIT_CSS__", kit_css)
     page = page.replace("__KIT_JS__", KIT_JS.read_text(encoding="utf-8"))
     return page.replace("__TITLE__", html.escape(title)).replace("__DOC__", _embed(doc))
