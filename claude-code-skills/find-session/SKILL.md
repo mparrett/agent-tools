@@ -41,7 +41,7 @@ If the question is about something running now or very recently ("which agent is
    ```bash
    claude-ls search 'PROJ-1234' -C
    ```
-   Results are one line per session by default, five sessions at most. `-C` adds a `↳` work-line per session showing **where edits & PRs actually landed** (repo + edit count + PR refs), taken from the session's tool calls rather than its project folder; that line usually answers the question outright. Raise `-n` when the footer reports more sessions than were shown. Narrow with `-p <project>`, `--since yesterday` / `--until YYYY-MM-DD`, and `-o user` to match only text in user messages. `--with-names` shows each session's title.
+   Results are one line per session by default, five sessions at most. `-C` adds a `↳` work-line per session showing **where edits & PRs actually landed** (repo + edit count + PR refs), taken from the session's tool calls rather than its project folder; that line usually answers the question outright. Raise `-n` when the footer reports more sessions than were shown. Narrow with `--since yesterday` / `--until YYYY-MM-DD`, and `-o user` to match only text in user messages. `-p <project>` filters by the folder a session was *started* in, the same thing the gotcha above warns about, so use it only to exclude noise, never to find the target repo's work. `--with-names` shows each session's title.
 
    Hits inside subagent transcripts are folded into the session that spawned them (`⎇ +N subagents`, or `⎇ in N subagents` when only its subagents matched); `--subagents` lists them separately.
 
@@ -63,7 +63,7 @@ If the question is about something running now or very recently ("which agent is
      ```bash
      claude-ls resume <session-id-or-prefix>
      ```
-     `resume` resolves a partial id and prints `cd <anchoring dir> && claude -r <id>` (following a removed worktree back to its main repo) for the user to run; `--exec` runs it instead. `claude-ls search <text> -r <#>` does the same for a numbered search result. It refuses when something is already driving the session (a live `claude -r` on that id, or a tmux pane in the target directory running Claude), so you don't double-drive it: `--attach` jumps to that pane, `--force` overrides.
+     `resume` resolves a partial id and prints `cd <anchoring dir> && claude -r <id>` (following a removed worktree back to its main repo) for the user to run; `--exec` runs it instead. `claude-ls search <text> -r <#>` does the same for a numbered search result. It refuses when something is already driving the session (a live `claude -r` on that id, or a tmux pane in the target directory running Claude), so you don't double-drive it. `--force` overrides; `--attach` switches to the tmux session running Claude in that directory, when there is exactly one.
    - Note any other sessions that matched but are just passing references.
 
 ## Search gotchas
