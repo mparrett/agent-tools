@@ -358,3 +358,97 @@ def test_a_zoom_preset_squeezes_a_gap_its_start_falls_in(browser):
     assert abs(span - room) <= 30
     assert page.errors == []
     page.close()
+
+
+# ------------------------------------------------------------------ folding a project
+def _fold_page(browser):
+    page = _open(browser, render_html(_doc()))
+    # The fixture's two sessions are two pane chains of one project, "repo".
+    assert page.evaluate("slots.filter(sl => sl.e).length") == 2
+    return page
+
+
+def test_folding_a_project_draws_its_sessions_on_its_header_lane(browser):
+    page = _fold_page(browser)
+    page.click("#frontier .fgh .ftoggle")
+    state = page.evaluate(
+        """() => ({
+          lanes: shown.map(s => s.lane),
+          folded: shown.map(s => s.folded),
+          header: slots.findIndex(sl => sl.header),
+          rows: document.querySelectorAll('#frontier .fr').length,
+          diamonds: svg.querySelectorAll('.fdiamond:not(.hollow)').length,
+          spans: svg.querySelectorAll('g.folded .span').length,
+          saved: localStorage.getItem('claude-graph-folded'),
+        })"""
+    )
+    assert state["lanes"] == [state["header"]] * 2
+    assert state["folded"] == [True, True]
+    assert state["rows"] == 0  # its frontier rows go
+    assert state["diamonds"] == 1  # one ◆, on the newest session
+    assert state["spans"] == 0  # no idle lines on a folded row
+    assert state["saved"] == '["repo"]'
+    # Remembered across a reload, then undone by the same chip.
+    page.reload()
+    assert page.evaluate("shown.every(s => s.folded)")
+    page.click("#frontier .fgh .ftoggle")
+    assert page.evaluate("shown.every(s => !s.folded)")
+    assert page.locator("#frontier .fr").count() == 2
+    assert page.errors == []
+    page.close()
+
+
+def test_turning_align_off_unfolds_and_turning_it_on_restores(browser):
+    page = _fold_page(browser)
+    page.click(".ffoldall")
+    assert page.evaluate("shown.every(s => s.folded)")
+    page.click(".falign")
+    assert page.evaluate("shown.every(s => !s.folded && s.lane === s.lane0)")
+    # No fold controls without align, nor in the other modes.
+    assert page.locator(".ffold, .ffoldall").count() == 0
+    page.click(".falign")
+    assert page.evaluate("shown.every(s => s.folded)")
+    page.click("#frontier .fmode button:has-text('recent')")
+    assert page.locator(".ffold, .ffoldall").count() == 0
+    assert page.evaluate("shown.every(s => !s.folded)")
+    assert page.errors == []
+    page.close()
+
+
+def test_a_folded_row_lists_the_sessions_active_under_the_cursor(browser):
+    page = _fold_page(browser)
+    page.click("#frontier .fgh .ftoggle")
+    # 09:45 falls in both sessions (09:00-10:00 and 09:30-11:00).
+    text = page.evaluate(
+        """() => {
+          const ms = Date.parse('2026-07-01T09:45:00Z');
+          const r = svg.getBoundingClientRect();
+          foldTip({clientX: r.left + x(ms), clientY: r.top + 40}, 'repo');
+          return document.getElementById('tip').innerText;
+        }"""
+    )
+    assert "2 sessions active" in text
+    assert "aaaa1111" in text and "bbbb2222" in text
+    assert page.errors == []
+    page.close()
+
+
+def test_a_folded_row_leaves_filtered_sessions_out_of_its_list(browser):
+    page = _fold_page(browser)
+    page.click("#frontier .fgh .ftoggle")
+    page.fill("#q", "aaaa1111")
+    text = page.evaluate(
+        """() => {
+          const r = svg.getBoundingClientRect();
+          foldTip({clientX: r.left + x(Date.parse('2026-07-01T09:45:00Z')), clientY: r.top + 40}, 'repo');
+          return document.getElementById('tip').innerText;
+        }"""
+    )
+    assert "1 session active · 1 faded" in text
+    assert "aaaa1111" in text and "bbbb2222" not in text
+    # Selecting both sessions in turn leaves at most one pill on the folded row.
+    for sid in ["aaaa1111", "bbbb2222"]:
+        page.evaluate(f"select('{sid}')")
+        assert page.locator("#chart .pill").count() == 0
+    assert page.errors == []
+    page.close()
