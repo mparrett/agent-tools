@@ -501,6 +501,7 @@ def _search_args(base, **over):
         resume=None,
         force=False,
         codex=False,
+        subagents=False,
     )
     args.update(over)
     return SimpleNamespace(**args)
@@ -5111,4 +5112,54 @@ def test_search_with_names_names_a_subagent_hit_by_its_session(tmp_path, capsys)
     _titled(sub / "agent-x1.jsonl")
     cl.search_content_mode(_search_args(base, with_names=True), None)
     row = capsys.readouterr().out.split("\n")[0]
+    assert row.split()[1] == "aaaa1111" and "⎇ in 1 subagent" in row and "parent rename" in row
+    cl.search_content_mode(_search_args(base, with_names=True, subagents=True), None)
+    row = capsys.readouterr().out.split("\n")[0]
     assert "subagent of aaaa1111" in row and "parent rename" in row
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_search_folds_a_sessions_subagent_hits_into_one_row(tmp_path, capsys):
+    base = _lineage_store(tmp_path)
+    _with_agents(base, 3)
+    cl.search_content_mode(_search_args(base, query=["says"], count=10), None)
+    out = capsys.readouterr().out
+    rows = [ln for ln in out.splitlines() if ln[:1].strip().isdigit()]
+    # Only the root's 3 agents match: one row, saying where the hits are.
+    root_rows = [r for r in rows if _LIN["root"][:8] in r]
+    assert len(root_rows) == 1 and "subagent of" not in out
+    assert "⎇ in 3 subagents  agent 2 says" in root_rows[0]  # newest agent's snippet
+    footer = out.strip().splitlines()[-2]
+    assert footer.startswith("1 session containing")  # sessions, not transcripts
+
+    # Once the session matches too, its own text leads and the agents are "+N".
+    root = base / "-w-lin" / f"{_LIN['root']}.jsonl"
+    with root.open("a") as f:
+        f.write(json.dumps(_say("user", "root says hi", 9)) + "\n")
+    cl.search_content_mode(_search_args(base, query=["says"], count=10), None)
+    out = capsys.readouterr().out
+    (row,) = [r for r in out.splitlines() if _LIN["root"][:8] in r]
+    assert "⎇ +3 subagents  root says hi" in row
+
+    cl.search_content_mode(_search_args(base, query=["says"], count=20, subagents=True), None)
+    unfolded = capsys.readouterr().out
+    assert unfolded.count(f"subagent of {_LIN['root'][:8]}") >= 3
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_fold_keeps_a_subagent_whose_session_is_gone(tmp_path):
+    proj = tmp_path / "-p"
+    orphan = proj / "gone-sid" / "subagents" / "agent-x1.jsonl"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("{}\n")
+    live = proj / "live.jsonl"
+    live.write_text("{}\n")
+    agent = proj / "live" / "subagents" / "agent-y1.jsonl"
+    agent.parent.mkdir(parents=True)
+    agent.write_text("{}\n")
+    folded = cl._fold_subagent_hits([(proj, agent, 30.0), (proj, orphan, 20.0), (proj, live, 10.0)])
+    assert [(s.name, [h.name for h in hits]) for _, s, _, hits in folded] == [
+        ("live.jsonl", ["live.jsonl", "agent-y1.jsonl"]),
+        ("agent-x1.jsonl", ["agent-x1.jsonl"]),
+    ]
+    assert folded[0][2] >= 30.0  # the row's time is its newest hit's

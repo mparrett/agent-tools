@@ -42,9 +42,12 @@ project and the snippet: its `/rename` title, else Claude Code's own title. It
 reads the end of each shown transcript, so it is off by default and plain search
 costs what it did.
 
-A hit inside a subagent's transcript is listed under its session's project and
-marked `⎇ subagent of <id>`; `-r` on that row resumes the session, since a
-subagent can't be resumed, and `lineage agent-<id>` shows where it sits.
+Hits inside subagent transcripts fold into the session that spawned them, so one
+session with twenty matching subagents is one row, not twenty-one. The row is
+marked `⎇ +N subagents` when the session matched too, or `⎇ in N subagents` when
+only its subagents did. `-r` resumes the session, by row number or by a folded
+agent's id. `--subagents` lists each transcript as its own row instead, marked
+`⎇ subagent of <id>`; `lineage agent-<id>` shows where one sits.
 
 `resume` refuses when something is already driving the session: a live
 `claude -r <id>` on that exact id, or a tmux pane whose working directory is the
