@@ -16,6 +16,35 @@ const TimelineKit = (() => {
   const GAP_PX = 30;
   const THRESHOLDS = {"90m": 90 * 6e4, "3h": 3 * HOUR, "6h": 6 * HOUR};
 
+  // ---------------------------------------------------------------- color
+  // One hue per project, the same on both pages. A project's slot comes from a hash
+  // of its name rather than its rank among the projects shown, so it keeps its color
+  // whatever else a page happens to show. Two names hashing to one slot can't both
+  // have it: the later name (in sort order) moves to the next free slot, so only a
+  // colliding pair's colors depend on the company they keep.
+  const PALETTE = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948",
+    "#b07aa1", "#ff9da7", "#9c755f", "#86bc86", "#d37295", "#8cd17d"];
+  // A session with no known project stays out of the palette, so it never takes a
+  // slot a real project wanted.
+  const NO_PROJECT = "#9a978f";
+  function hashSlot(name) {
+    let h = 0x811c9dc5;  // FNV-1a, 32-bit
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 0x01000193);
+    return (h >>> 0) % PALETTE.length;
+  }
+  function projectColors(names) {
+    const out = new Map(), used = new Set();
+    for (const name of [...new Set(names)].sort()) {
+      if (!name || name === "?") { out.set(name, NO_PROJECT); continue; }
+      let slot = hashSlot(name);
+      // Past 12 projects every slot is taken, and sharing the hashed one beats probing forever.
+      for (let n = 0; used.has(slot) && n < PALETTE.length; n++) slot = (slot + 1) % PALETTE.length;
+      used.add(slot);
+      out.set(name, PALETTE[slot]);
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------- settings
   // Shared keys, so a choice made on one page holds on the other. `legacy` names a
   // page's older key, read once so an existing choice survives the move.
@@ -240,7 +269,8 @@ const TimelineKit = (() => {
   }
 
   return {
-    HOUR, GAP_PX, THRESHOLDS, DEFAULTS,
+    HOUR, GAP_PX, THRESHOLDS, DEFAULTS, PALETTE, NO_PROJECT,
+    projectColors, hashSlot,
     loadSettings, saveSetting, findGaps, scale, fitPxPerHour, axisSvg, segToggle, axisControls,
     fmtDur, fmtDay, fmtClock,
   };
