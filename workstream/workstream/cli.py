@@ -759,7 +759,10 @@ def cmd_timeline(args) -> int:
         shows = list(
             pool.map(lambda ws: _show_dict(ws, frontier.build(ws, log=log, recent=recent)), wss)
         )
-    html = timeline.render(shows, datetime.now(timezone.utc))
+    # Naming workstreams or asking for --all says which ones you want to see, so the
+    # page opens on all of them; the default recent set opens on the newest.
+    start = "all" if args.ws or args.all else "first"
+    html = timeline.render(shows, datetime.now(timezone.utc), start=start)
     if args.output == "-":
         sys.stdout.write(html)
         return 0

@@ -287,7 +287,10 @@ def test_timeline_embeds_what_show_reports(env, capsys, tmp_path):
     out = tmp_path / "t.html"
     d = run_json(capsys, "timeline", "default-track", "-o", str(out))
     assert d["path"] == str(out) and d["workstreams"] == ["default-track"]
-    [embedded] = timeline.extract(out.read_text())["workstreams"]
+    bundle = timeline.extract(out.read_text())
+    # A named workstream is one you asked to see: the page opens on everything it holds.
+    assert bundle["start"] == "all"
+    [embedded] = bundle["workstreams"]
     shown = run_json(capsys, "show", "default-track")
     assert embedded["workstream"]["name"] == "default-track"
     assert {s["id"] for s in embedded["frontier"]["sessions"]} == {
@@ -305,8 +308,9 @@ def test_timeline_defaults_to_recent_open_workstreams(env, capsys, monkeypatch, 
     assert code == 0, err
     page = tmp_path / "cache" / "timeline.html"
     assert out.startswith(str(page)) and "(1 workstream)" in out
-    names = [w["workstream"]["name"] for w in timeline.extract(page.read_text())["workstreams"]]
-    assert names == ["default-track"]
+    bundle = timeline.extract(page.read_text())
+    assert [w["workstream"]["name"] for w in bundle["workstreams"]] == ["default-track"]
+    assert bundle["start"] == "first"
 
 
 @needs_weft

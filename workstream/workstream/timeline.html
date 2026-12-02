@@ -88,6 +88,9 @@ svg a { cursor: pointer; }
       <button id="pickbtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="menu" id="menu" hidden></div>
     </div>
+    <span class="tk-control" id="groups"><span class="tk-control-label">groups:</span><span class="seg-toggle">
+      <button id="gcollapse" title="fold every workstream to its header">collapse all</button><button id="gexpand" title="unfold every workstream">expand all</button>
+    </span></span>
     <span class="tk-control"><span class="tk-control-label">zoom:</span><span class="seg-toggle">
       <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to width">fit</button>
     </span></span>
@@ -243,6 +246,8 @@ function scaleFor(Ms) {
 function render() {
   const Ms = state.sel.map(modelOf);
   const multi = Ms.length > 1;
+  // Folding is per workstream, so it only means something with several shown.
+  $('groups').style.display = multi ? '' : 'none';
   const sessionsOf = (M) => M.top.length, liveOf = (M) => M.top.filter((s) => s.live).length;
   const nSess = Ms.reduce((n, M) => n + sessionsOf(M), 0), nLive = Ms.reduce((n, M) => n + liveOf(M), 0);
   const liveChip = nLive ? ` · <span class="chip live">${nLive} live</span>` : '';
@@ -466,7 +471,7 @@ const hashText = () => { const h = location.hash.slice(1); try { return decodeUR
 // The hash names what is shown: `#a,b`, or `#*` for every workstream.
 function selFromHash() {
   const raw = hashText();
-  if (raw === '*') return DATA.workstreams.map((_, i) => i);
+  if (raw === '*' || (!raw && DATA.start === 'all')) return DATA.workstreams.map((_, i) => i);
   const want = new Set(raw.split(',').filter(Boolean));
   const sel = DATA.workstreams.map((_, i) => i).filter((i) => want.has(nameOf(i)));
   return sel.length ? sel : [0];
@@ -527,6 +532,9 @@ function init() {
   $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
   $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };
   $('zfit').onclick = () => { state.zoom = 1; render(); };
+  const fold = (all) => { state.collapsed = new Set(all ? state.sel.map(nameOf) : []); state.keepScroll = true; render(); };
+  $('gcollapse').onclick = () => fold(true);
+  $('gexpand').onclick = () => fold(false);
   let rz; window.onresize = () => { clearTimeout(rz); rz = setTimeout(render, 150); };
 
   const tip = $('tip');
