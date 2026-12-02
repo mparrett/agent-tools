@@ -191,3 +191,15 @@ def test_frontier_groups_by_project_by_default(monkeypatch):
     cli.main(["frontier", "today", "--no-color"])
     cli.main(["frontier", "today", "--by", "recent", "--no-color"])
     assert seen == ["project", "recent"]
+
+
+def test_help_lists_every_view(capsys):
+    # html once dispatched fine but was missing from --help, so nobody could find it.
+    try:
+        cli.main(["-h"])
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    for view in cli.MODES:
+        assert f"\n  {view} " in out, view
+    assert "claude-graph html" in out
