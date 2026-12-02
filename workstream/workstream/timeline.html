@@ -270,9 +270,10 @@ function scaleFor(Ms) {
 
 function render() {
   const Ms = state.sel.map(modelOf);
-  // Chips for the projects in what's shown; a chosen project that left the view stays
-  // chosen, so picking another workstream doesn't silently drop the filter.
-  const projects = [...new Set(Ms.flatMap((M) => M.top.map(projectOf)))].sort();
+  // Chips for the projects in what's shown, plus any still chosen: a chosen project
+  // that left the view stays chosen (picking another workstream doesn't silently drop
+  // the filter), and keeps its pressed chip so the fading has a visible cause.
+  const projects = [...new Set([...Ms.flatMap((M) => M.top.map(projectOf)), ...chosenProjects])].sort();
   $('projects').innerHTML = '<span>projects:</span><span id="chips"></span>';
   TimelineKit.projectChips($('chips'), projects, PROJECT_COLOR, chosenProjects, () => { state.keepScroll = true; render(); });
   const multi = Ms.length > 1;

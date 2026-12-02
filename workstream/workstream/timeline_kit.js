@@ -99,7 +99,11 @@ const TimelineKit = (() => {
       let v = null;
       try {
         v = localStorage.getItem(PREFIX + name);
-        if (v == null && legacy[name]) v = localStorage.getItem(legacy[name]);
+        // An older page key's choice moves to the shared key, so the other page sees it too.
+        if (v == null && legacy[name]) {
+          v = localStorage.getItem(legacy[name]);
+          if (CHOICES[name].includes(v)) localStorage.setItem(PREFIX + name, v);
+        }
       } catch (e) { /* storage blocked: defaults for this visit */ }
       if (CHOICES[name].includes(v)) out[name] = v;
     }

@@ -281,3 +281,12 @@ def test_claude_graph_theme_is_the_kit_setting_and_keeps_the_old_choice(browser)
         assert page.errors == []
     finally:
         page.close()
+
+
+def test_a_legacy_choice_moves_to_the_shared_key(kit):
+    kit.evaluate("() => localStorage.setItem('claude-graph-theme', 'dark')")
+    assert (
+        kit.evaluate("() => TimelineKit.loadSettings({theme: 'claude-graph-theme'}).theme")
+        == "dark"
+    )
+    assert kit.evaluate("() => localStorage.getItem('timeline-kit-theme')") == "dark"

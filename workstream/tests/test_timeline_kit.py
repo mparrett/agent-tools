@@ -441,6 +441,11 @@ def test_chips_and_filter_fade_what_does_not_match_and_theme_is_shared(real_cach
         assert faded.count() == 1 and "beta" in faded.inner_text()
         page.fill("#q", "")
         assert faded.count() == 0
+        # A chosen project keeps its pressed chip even with no session of its own shown.
+        page.click("#chips button[data-p='beta']")
+        page.evaluate("chosenProjects.add('gamma'); render()")
+        assert page.locator("#chips button[data-p='gamma'][aria-pressed='true']").count() == 1
+        page.click("#chips .tk-any")
         page.click("#tk-theme button[data-value='dark']")
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
         assert page.evaluate("localStorage.getItem('timeline-kit-theme')") == "dark"
