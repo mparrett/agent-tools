@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Optional
 
 MARKER = "/*__DATA__*/"
+# The time axis shared with claude-graph's timeline page. These files are copies of
+# claude-graph's canonical ones (`just sync-timeline-kit`); a test fails on drift.
+KIT_MARKERS = {"/*__KIT_CSS__*/": "timeline_kit.css", "/*__KIT_JS__*/": "timeline_kit.js"}
 
 
 def default_path() -> Path:
@@ -59,7 +62,12 @@ def backup(path: Path, now: datetime) -> Optional[Path]:
 
 def render(shows: list[dict], generated_at: datetime) -> str:
     """`shows` are `show --json` payloads, in the order the picker lists them."""
-    template = resources.files("workstream").joinpath("timeline.html").read_text()
+    pkg = resources.files("workstream")
+    template = pkg.joinpath("timeline.html").read_text()
+    # The kit goes in before the data, so a payload that happened to contain a marker
+    # cannot have the kit spliced into it.
+    for marker, name in KIT_MARKERS.items():
+        template = template.replace(marker, pkg.joinpath(name).read_text(), 1)
     bundle = {"generated_at": generated_at.isoformat(timespec="seconds"), "workstreams": shows}
     # Inside <script>, `</script` ends the element and `<!--` then `<script`
     # stops the real end tag from closing it. With no `<` left, neither can

@@ -15,6 +15,12 @@ prompt containing `</script>` cannot end the data block early.
 
 import html
 import json
+from pathlib import Path
+
+# The time axis shared with workstream's timeline page. These are the canonical
+# copies; workstream carries synced ones (see timeline_kit.js).
+KIT_JS = Path(__file__).with_name("timeline_kit.js")
+KIT_CSS = Path(__file__).with_name("timeline_kit.css")
 
 _TEMPLATE = r"""<!doctype html>
 <html lang="en">
@@ -165,12 +171,9 @@ g.pill text { fill: var(--fg); font-size: 10px; }
   border-bottom: 1px solid var(--rule); }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 .key svg { overflow: visible; }
-.seg-toggle { display: inline-flex; flex: none; }
-.seg-toggle button { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--rule);
-  background: var(--panel); color: var(--fg); cursor: pointer; border-radius: 0; margin-left: -1px; }
-.seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
-.seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--sel) 18%, var(--panel)); }
+/* The timeline kit (timeline_kit.css, inlined below) draws the axis and the segmented
+   toggles in this page's colors. */
+:root { --tk-rule: var(--rule); --tk-muted: var(--muted); --tk-fg: var(--fg); --tk-accent: var(--sel); --tk-panel: var(--panel); }
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg);
   color: var(--bg); padding: 6px 12px; border-radius: 6px; font-size: 12px; opacity: 0;
   transition: opacity .2s; pointer-events: none; z-index: 20; user-select: all; }
@@ -178,14 +181,9 @@ g.pill text { fill: var(--fg); font-size: 10px; }
 svg text { fill: var(--muted); font-size: 11px; }
 .grid { stroke: var(--rule); }
 .span { stroke: var(--span); stroke-width: 2; }
-/* idle: collapse squeezes a stretch with no activity into a narrow hatched band. */
-.gap rect { fill: url(#gaphatch); stroke: var(--rule); }
-.gap text { font-size: 10px; text-anchor: middle; }
-.gaphatch line { stroke: var(--rule); stroke-width: 2; }
 /* wakes: mark. Stripes over a bar's automated stretch, in the page background. */
 .autohatch line { stroke: var(--bg); stroke-width: 2.5; }
 .auto { pointer-events: none; }
-.nowline { stroke: var(--sel); stroke-width: 1; stroke-dasharray: 2 3; }
 .seg { cursor: pointer; }
 .lineage { stroke: var(--muted); stroke-dasharray: 3 3; fill: none; }
 .edge { stroke: var(--sel); stroke-width: 1.5; fill: none; opacity: .8; }
@@ -228,6 +226,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 #tip { position: fixed; pointer-events: none; background: var(--panel); color: var(--fg);
   border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; font-size: 12px;
   max-width: 360px; box-shadow: 0 4px 16px rgba(0,0,0,.15); display: none; z-index: 10; }
+__KIT_CSS__
 </style>
 </head>
 <body>
@@ -258,14 +257,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <span class="seg-toggle" id="wakes">
     <button data-wakes="plain" title="draw every stretch of activity alike">plain</button><button data-wakes="mark" title="stripe activity in turns nobody typed: /loop and cron wakeups, background tasks finishing, other sessions' messages, resumes">mark</button>
   </span>
-  <span class="meta">idle:</span>
-  <span class="seg-toggle" id="idle">
-    <button data-idle="show" title="draw idle hours at full width">show</button><button data-idle="collapse" title="squeeze each stretch of 3h or more with no activity into a narrow band">collapse</button>
-  </span>
-  <span class="meta">ends:</span>
-  <span class="seg-toggle" id="ends">
-    <button data-ends="last" title="the axis stops at the latest activity">last activity</button><button data-ends="now" title="the axis runs to now, so a quiet spell since the last activity shows">now</button>
-  </span>
+  <span id="axis-controls" style="display: contents"></span>
   <span class="zoom">
     <span class="meta">zoom:</span>
     <button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button>
@@ -299,7 +291,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
   <h3>Ids, zoom, filters</h3>
   <ul>
     <li>Id pills (<code>c8…</code>): click to expand and copy the full session id.</li>
-    <li><b>idle: collapse</b> squeezes every stretch of 3 hours or more in which no shown session was active into a narrow hatched band labelled with its length; hover the band for its dates. <b>idle: show</b> draws time at full width.</li>
+    <li><b>idle: collapse</b> (the default) squeezes every stretch in which no shown session was active into a narrow hatched band labelled with its length; hover the band for its dates. <b>over</b> sets how long a stretch must be to collapse: 90 minutes, 3 hours or 6 hours. <b>idle: show</b> draws time at full width.</li>
     <li><b>ends: now</b> runs the axis to the moment you opened the page, so days without activity since the last session still show; <b>last activity</b> stops at the newest work. The page holds activity only up to when it was generated.</li>
     <li><b>wakes: mark</b> stripes activity in turns nobody typed: <code>/loop</code> and cron wakeups, background tasks finishing, messages from other sessions, and resumes nobody typed into. Under <b>idle: collapse</b>, a stretch only automation filled then folds like any idle one. Each session's detail lists its wakes and the context tokens they read.</li>
     <li><b>rows: compact</b> draws 18px lanes instead of 24px, so more of a busy window fits on screen.</li>
@@ -307,7 +299,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
     <li>Pan: drag the chart with the mouse, sideways through time or up and down through lanes. A press that barely moves is still a click.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle and ends settings are remembered in this browser.</p>
+  <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle, over and ends settings are remembered in this browser. Idle, over and ends are shared with the <code>workstream timeline</code> page.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -316,6 +308,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 <div id="tip"></div>
 <div id="toast"></div>
 <script type="application/json" id="doc">__DOC__</script>
+<script>__KIT_JS__</script>
 <script>
 "use strict";
 const doc = JSON.parse(document.getElementById("doc").textContent);
@@ -448,40 +441,27 @@ const shownIds = new Set(shown.map(s => s.id));
 let lanes = 1;
 for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 
-// idle / ends settings. A gap is a stretch of IDLE_MIN or more in which no shown
-// session has activity; collapsed, it takes GAP_PX on screen at any zoom, so it stays
-// visible as a break rather than shrinking to nothing when zoomed out.
-const IDLE_MIN = 3 * 36e5, GAP_PX = 30;
-const IDLE_KEY = "claude-graph-idle", ENDS_KEY = "claude-graph-ends";
-let idleMode = "show", endsMode = "last";
-try {
-  if (localStorage.getItem(IDLE_KEY) === "collapse") idleMode = "collapse";
-  if (localStorage.getItem(ENDS_KEY) === "now") endsMode = "now";
-} catch (e) { /* storage blocked */ }
-let gaps = [];      // [[a, b]] in ms, sorted, disjoint
-let gapCut = [];    // gapCut[i]: ms removed by gaps before gap i
+// idle / over / ends live in the timeline kit, shared with workstream's page. A gap is
+// a stretch of at least the `over` threshold in which no shown session has activity.
+const axisSet = TimelineKit.loadSettings({idle: "claude-graph-idle", ends: "claude-graph-ends"});
+let sc = null;       // the kit's scale: x(), msAt(), and the gaps it was built with
 let pxPerHour = 6;
 let zoomed = false;  // once the user zooms, a toggle keeps their scale instead of refitting
 function setAxis() {
-  t1 = !anyDated ? Date.now() : endsMode === "now" ? Math.max(hi, Date.now()) : hi;
-  gaps = []; gapCut = [];
-  if (idleMode === "collapse" && anyDated) {
+  t1 = !anyDated ? Date.now() : axisSet.ends === "now" ? Math.max(hi, Date.now()) : hi;
+  let gaps = [];
+  if (axisSet.idle === "collapse" && anyDated) {
     const all = [];
     // Marked, a stretch only automation filled counts as idle: a weekend of polls folds.
     for (const s of shown) for (const v of (wakesMode === "mark" ? s.human : s.vis)) all.push(v);
-    all.sort((p, q) => p[0] - q[0]);
-    let end = t0;
-    for (const [a, b] of all) { if (a - end >= IDLE_MIN) gaps.push([end, a]); if (b > end) end = b; }
-    if (t1 - end >= IDLE_MIN) gaps.push([end, t1]);
-    let cut = 0;
-    for (const [a, b] of gaps) { gapCut.push(cut); cut += b - a; }
+    gaps = TimelineKit.findGaps(all, t0, t1, TimelineKit.THRESHOLDS[axisSet.threshold]);
   }
   // Fit the shown time to the window: a collapsed week of nights is mostly gone.
-  if (zoomed) return;
-  const kept = (t1 - t0) - gaps.reduce((acc, [a, b]) => acc + b - a, 0);
-  const room = Math.max(200, window.innerWidth - LEFT - RIGHT - gaps.length * GAP_PX);
-  pxPerHour = Math.max(6, Math.min(80, room / Math.max(1, kept / 36e5)));
+  if (!zoomed) pxPerHour = TimelineKit.fitPxPerHour({t0, t1, gaps, room: window.innerWidth - LEFT - RIGHT, min: 6, max: 80});
+  sc = TimelineKit.scale({t0, t1, gaps, pxPerHour, left: LEFT});
 }
+// Same gaps, new zoom.
+const rescale = () => { sc = TimelineKit.scale({t0, t1, gaps: sc.gaps, pxPerHour, left: LEFT}); };
 setAxis();
 let selected = null;
 // links: which artifact links the chart draws without a selection. See the guide.
@@ -499,7 +479,7 @@ summary.textContent = [
   // The start is the window's own boundary; the end is the latest activity, which
   // moves, so it carries a clock time.
   !anyDated ? "no shown activity"
-    : endsMode === "now" ? fmtDay(t0) + " → now (last activity " + fmtDay(hi) + " " + fmtClock(hi) + ")"
+    : axisSet.ends === "now" ? fmtDay(t0) + " → now (last activity " + fmtDay(hi) + " " + fmtClock(hi) + ")"
     : fmtDay(t0) + " → " + fmtDay(t1) + " " + fmtClock(t1),
   sessions.length + " sessions" + (doc.window_total && doc.window_total > sessions.length ? " (of " + doc.window_total + " in window)" : ""),
   projects.length + " projects",
@@ -573,29 +553,8 @@ function matches(s) {
 }
 
 const svg = document.getElementById("chart");
-// Linear in time, except across a collapsed gap, which maps onto GAP_PX; a span line
-// crossing one is interpolated through it. Binary search: x runs per mark per redraw.
-function x(ms) {
-  let lo = 0, hi = gaps.length;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (gaps[m][0] < ms) lo = m + 1; else hi = m; }
-  if (lo === 0) return LEFT + (ms - t0) / 36e5 * pxPerHour;
-  const i = lo - 1, [a, b] = gaps[i];
-  const xa = LEFT + (a - t0 - gapCut[i]) / 36e5 * pxPerHour + i * GAP_PX;
-  if (ms <= b) return xa + (ms - a) / (b - a) * GAP_PX;
-  return xa + GAP_PX + (ms - b) / 36e5 * pxPerHour;
-}
-// The inverse, for zoom to keep the moment under the cursor in place.
-function msAt(px) {
-  let base = t0, from = LEFT;
-  for (const [a, b] of gaps) {
-    const xa = x(a);
-    if (px < xa) break;
-    if (px <= xa + GAP_PX) return a + (px - xa) / GAP_PX * (b - a);
-    base = b; from = xa + GAP_PX;
-  }
-  return base + (px - from) / pxPerHour * 36e5;
-}
-const inGap = ms => gaps.some(([a, b]) => ms > a && ms < b);
+const x = ms => sc.x(ms);
+const msAt = px => sc.msAt(px);
 const laneY = lane => TOP + lane * LANE_H;
 
 function drawChart() {
@@ -604,64 +563,14 @@ function drawChart() {
   svg.setAttribute("width", width); svg.setAttribute("height", height);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
-  // Gridlines: every local midnight, plus 6-hour ticks once there's room to read them.
-  // Ticks advance by calendar fields, not by fixed milliseconds, so a DST change in
-  // the window doesn't slide every later midnight to 23:00.
-  // Ticks inside a collapsed gap are dropped. A gap swallows midnights, so the day
-  // it ends on is labelled at its right edge; labels that would overprint an earlier
-  // one are skipped (their gridline still draws).
+  // The axis: gridlines, tick labels, gap bands and the "now" line, from the kit.
+  const defs = el("svg:defs");
+  const apat = el("svg:pattern", {id: "autohatch", width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-45)", class: "autohatch"});
+  apat.append(el("svg:line", {x1: 0, y1: 0, x2: 0, y2: 5}));
+  defs.append(apat);
+  svg.append(defs);
   const g = el("svg:g");
-  const labels = [];
-  const step = pxPerHour * 6 >= 48 ? 6 : 24;
-  const d = new Date(t0); d.setHours(0, 0, 0, 0);
-  for (; d.getTime() <= t1; step === 24 ? d.setDate(d.getDate() + 1) : d.setHours(d.getHours() + step)) {
-    const ms = d.getTime();
-    if (ms < t0 || inGap(ms)) continue;
-    const isDay = d.getHours() === 0;
-    const xx = x(ms);
-    g.append(el("svg:line", {x1: xx, x2: xx, y1: 14, y2: height, class: "grid", "stroke-width": isDay ? 1 : .5}));
-    labels.push([xx + 3, isDay ? fmtDay(ms) : String(new Date(ms).getHours()).padStart(2, "0") + ":00"]);
-  }
-  {
-    const defs = el("svg:defs");
-    const pat = el("svg:pattern", {id: "gaphatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)", class: "gaphatch"});
-    pat.append(el("svg:line", {x1: 0, y1: 0, x2: 0, y2: 6}));
-    const apat = el("svg:pattern", {id: "autohatch", width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-45)", class: "autohatch"});
-    apat.append(el("svg:line", {x1: 0, y1: 0, x2: 0, y2: 5}));
-    defs.append(pat, apat);
-    svg.append(defs);
-  }
-  // Band labels round to whole hours to fit GAP_PX; the tooltip has the exact span.
-  // Two gaps split by a brief blip sit side by side, so a label that would overprint
-  // the previous one is left off.
-  let gapFree = -Infinity;
-  for (const [a, b] of gaps) {
-    const xa = x(a);
-    const band = el("svg:g", {class: "gap"});
-    const h = Math.round((b - a) / 36e5), lbl = h < 24 ? h + "h" : Math.floor(h / 24) + "d" + (h % 24 ? h % 24 + "h" : "");
-    // The stretch after the newest activity, under ends: now, may be work the page was
-    // generated too early to hold, so it isn't called idle.
-    const tail = b === t1 && endsMode === "now";
-    band.append(el("svg:title", {}, tail
-      ? "no activity in this page for " + fmtDur(b - a) + ": " + fmtTime(a) + " → now (the page holds activity up to when it was generated)"
-      : "idle " + fmtDur(b - a) + ": " + fmtTime(a) + " → " + fmtTime(b)),
-      el("svg:rect", {x: xa, y: 16, width: GAP_PX, height: height - 16}));
-    if (xa >= gapFree) { band.append(el("svg:text", {x: xa + GAP_PX / 2, y: 26}, lbl)); gapFree = xa + GAP_PX / 2 + lbl.length * 3.2 + 4; }
-    g.append(band);
-    if (new Date(a).toDateString() !== new Date(b).toDateString()) labels.push([xa + GAP_PX + 3, fmtDay(b)]);
-  }
-  if (endsMode === "now" && anyDated) {
-    const xn = x(t1);
-    g.append(el("svg:line", {x1: xn, x2: xn, y1: 14, y2: height, class: "nowline"}));
-    labels.push([xn + 3, "now"]);
-  }
-  labels.sort((p, q) => p[0] - q[0]);
-  let free = -Infinity;
-  for (const [lx, text] of labels) {
-    if (lx < free) continue;
-    g.append(el("svg:text", {x: lx, y: 12}, text));
-    free = lx + text.length * 6.2 + 6;
-  }
+  g.innerHTML = TimelineKit.axisSvg(sc, {height, axisH: TOP, now: axisSet.ends === "now" && anyDated});
   svg.append(g);
 
   const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;
@@ -1151,6 +1060,7 @@ function zoom(f, at) {
   const ms = msAt(at - edge());
   pxPerHour = Math.max(2, Math.min(400, pxPerHour * f));
   zoomed = true;
+  rescale();
   zoomGen++;
   drawChart();
   wrap.scrollLeft += edge() + x(ms) - at;
@@ -1173,27 +1083,30 @@ for (const b of document.querySelectorAll("#links button")) {
 }
 paintLinks();
 function paintAxis() {
-  for (const b of document.querySelectorAll("#idle button")) b.setAttribute("aria-pressed", String(b.dataset.idle === idleMode));
-  for (const b of document.querySelectorAll("#ends button")) b.setAttribute("aria-pressed", String(b.dataset.ends === endsMode));
   for (const b of document.querySelectorAll("#wakes button")) b.setAttribute("aria-pressed", String(b.dataset.wakes === wakesMode));
+}
+// Redraw for a new axis setting, keeping the moment at the middle of the view in
+// place, as zoom does. `change` runs after that moment is read from the old scale.
+function reaxis(change) {
+  const wrap = document.getElementById("chartwrap"), at = wrap.clientWidth / 2;
+  const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
+  const ms = msAt(at - edge());
+  change();
+  setAxis(); paintAxis(); drawSummary(); drawChart();
+  wrap.scrollLeft += edge() + x(Math.min(ms, t1)) - at;
 }
 function axisToggle(sel, key, apply) {
   for (const b of document.querySelectorAll(sel)) {
-    b.addEventListener("click", () => {
-      // Keep the moment at the middle of the view in place, as zoom does.
-      const wrap = document.getElementById("chartwrap"), at = wrap.clientWidth / 2;
-      const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
-      const ms = msAt(at - edge());
+    b.addEventListener("click", () => reaxis(() => {
       const v = apply(b);
       try { localStorage.setItem(key, v); } catch (e) { /* storage blocked */ }
-      setAxis(); paintAxis(); drawSummary(); drawChart();
-      wrap.scrollLeft += edge() + x(Math.min(ms, t1)) - at;
-    });
+    }));
   }
 }
-axisToggle("#idle button", IDLE_KEY, b => (idleMode = b.dataset.idle));
-axisToggle("#ends button", ENDS_KEY, b => (endsMode = b.dataset.ends));
 axisToggle("#wakes button", WAKES_KEY, b => (wakesMode = b.dataset.wakes));
+// The kit saves the setting before calling back, and setAxis reads it, so there is
+// nothing left to change by then.
+TimelineKit.axisControls(document.getElementById("axis-controls"), axisSet, () => reaxis(() => {}));
 paintAxis();
 document.getElementById("zout").addEventListener("click", () => zoom(1 / 1.5));
 const ROWS_KEY = "claude-graph-rows";
@@ -1306,5 +1219,8 @@ def _embed(doc) -> str:
 
 
 def render_html(doc, *, title="claude-graph timeline") -> str:
-    """The whole page, as one string."""
-    return _TEMPLATE.replace("__TITLE__", html.escape(title)).replace("__DOC__", _embed(doc))
+    """The whole page, as one string. The kit goes in first: a title or document that
+    happened to contain a marker must not have the kit spliced into it."""
+    page = _TEMPLATE.replace("__KIT_CSS__", KIT_CSS.read_text(encoding="utf-8"))
+    page = page.replace("__KIT_JS__", KIT_JS.read_text(encoding="utf-8"))
+    return page.replace("__TITLE__", html.escape(title)).replace("__DOC__", _embed(doc))

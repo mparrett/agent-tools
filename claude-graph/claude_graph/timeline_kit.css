@@ -1,0 +1,20 @@
+/* timeline kit: styles for the shared time axis. Canonical copy in claude-graph; see
+   timeline_kit.js. Each page maps its own palette onto these variables:
+   --tk-rule (gridlines, band hatching), --tk-muted (labels), --tk-fg (day labels),
+   --tk-accent (the "now" line), --tk-panel (button background). */
+.tk-grid { stroke: var(--tk-rule); stroke-width: .5; }
+.tk-grid.tk-day { stroke-width: 1; }
+.tk-gap rect { fill: url(#tk-gaphatch); stroke: var(--tk-rule); }
+.tk-gap text { fill: var(--tk-muted); font-size: 10px; text-anchor: middle; }
+.tk-gaphatch line { stroke: var(--tk-rule); stroke-width: 2; }
+.tk-label { fill: var(--tk-muted); font-size: 11px; }
+.tk-daylabel { fill: var(--tk-fg); }
+.tk-now { stroke: var(--tk-accent); stroke-width: 1; stroke-dasharray: 2 3; }
+.tk-control { display: inline-flex; gap: 4px; align-items: center; }
+.tk-control-label { color: var(--tk-muted); font-size: 12px; }
+.seg-toggle { display: inline-flex; flex: none; }
+.seg-toggle button { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--tk-rule);
+  border-radius: 0; margin-left: -1px; background: var(--tk-panel); color: var(--tk-fg); cursor: pointer; }
+.seg-toggle button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.seg-toggle button:last-child { border-radius: 0 6px 6px 0; }
+.seg-toggle button[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-accent) 18%, var(--tk-panel)); }
