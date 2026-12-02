@@ -7,6 +7,7 @@ worth having while it is identical, which is what the first test is for.
 The browser test is skipped without playwright; `just test` runs it with it.
 """
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +17,17 @@ from workstream import timeline
 
 PKG = Path(timeline.__file__).parent
 CANON = Path(__file__).resolve().parents[2] / "claude-graph" / "claude_graph"
+# Read before conftest's autouse fixture points XDG_CACHE_HOME at a temp dir: on Linux
+# playwright finds its browsers under it, so the browser tests put it back.
+REAL_XDG_CACHE = os.environ.get("XDG_CACHE_HOME")
+
+
+@pytest.fixture
+def real_cache(monkeypatch):
+    if REAL_XDG_CACHE is None:
+        monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    else:
+        monkeypatch.setenv("XDG_CACHE_HOME", REAL_XDG_CACHE)
 
 
 @pytest.mark.parametrize("name", ["timeline_kit.js", "timeline_kit.css"])
@@ -55,7 +67,7 @@ def _show(name, sessions):
     }
 
 
-def test_page_collapses_the_quiet_stretch_between_sessions():
+def test_page_collapses_the_quiet_stretch_between_sessions(real_cache):
     sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
     sessions = [
         {
@@ -107,7 +119,7 @@ def _page(sync_api, html, init_script=None):
     return p, b, page
 
 
-def test_review_fixes_claims_clamp_legacy_compress_and_startless_subagents():
+def test_review_fixes_claims_clamp_legacy_compress_and_startless_subagents(real_cache):
     sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
     parent = "a" * 36
     sessions = [
