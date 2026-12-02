@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workstream Timeline</title>
+<script>
+// Apply the saved theme (a timeline-kit setting, shared with claude-graph's page)
+// before first paint; the kit itself loads after the data, too late to stop a flash.
+try {
+  const th = localStorage.getItem("timeline-kit-theme");
+  if (th === "light" || th === "dark") document.documentElement.dataset.theme = th;
+} catch (e) { /* storage blocked: auto */ }
+</script>
 <style>
 :root {
   /* Neutrals come from the timeline kit, shared with claude-graph's page. */
@@ -55,6 +63,8 @@ code { font-family: var(--tk-mono); font-size: var(--tk-fs-sm); }
 #tip { position: fixed; pointer-events: none; max-width: 420px; background: var(--ink); color: var(--bg); padding: 6px 8px; border-radius: var(--tk-radius); font-size: var(--tk-fs-sm); white-space: pre-wrap; display: none; z-index: 10; }
 [data-tip] { cursor: default; }
 .sess { cursor: copy; }
+.projects { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; font-size: var(--tk-fs-sm); color: var(--muted); }
+#q { font: inherit; padding: 4px 8px; border: 1px solid var(--faint); border-radius: var(--tk-radius); background: var(--panel); color: var(--ink); }
 .labels i.role { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px;
   background: color-mix(in srgb, var(--c) 22%, var(--panel)); border: 1.5px solid var(--c); box-sizing: border-box; }
 .labels i.role.canon { background: var(--c); }
@@ -82,12 +92,14 @@ svg a { cursor: pointer; }
   <header>
     <h1 id="title">Workstreams</h1>
     <span class="sub" id="meta"></span>
+    <span id="theme-host" style="margin-left: auto"></span>
   </header>
   <div class="controls">
     <div class="pick">
       <button id="pickbtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="menu" id="menu" hidden></div>
     </div>
+    <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="28">
     <span class="tk-control" id="groups"><span class="tk-control-label">groups:</span><span class="seg-toggle">
       <button id="gcollapse" title="fold every workstream to its header">collapse all</button><button id="gexpand" title="unfold every workstream">expand all</button>
     </span></span>
@@ -97,6 +109,7 @@ svg a { cursor: pointer; }
     <span id="axis-controls" style="display: contents"></span>
     <span class="tk-control"><span class="tk-control-label">tool calls:</span><span id="tools"></span></span>
   </div>
+  <div class="projects" id="projects"></div>
   <div class="board" id="board"></div>
   <div class="legend" id="legend"></div>
   <div class="details" id="details"></div>
@@ -139,6 +152,16 @@ const save = () => { try { localStorage.setItem('ws-timeline', JSON.stringify(st
 // `sel` holds indices into DATA.workstreams, kept in DATA order; `collapsed` holds keyOf values.
 // idle / over / ends live in the timeline kit, shared with claude-graph's page.
 const axisSet = TimelineKit.loadSettings();
+// The filter: chosen projects (none chosen: all) and the text in the filter box.
+// Sessions that don't match fade, as on claude-graph's page; lanes keep their places.
+const chosenProjects = new Set();
+function matches(s, e) {
+  if (chosenProjects.size && !chosenProjects.has(projectOf(s))) return false;
+  const q = $('q').value.trim().toLowerCase();
+  if (!q) return true;
+  return [s.id, projectOf(s), e.opening, ...e.prompts.map((p) => p.text), ...(s.prs || []), ...(s.branches || [])]
+    .some((v) => v && String(v).toLowerCase().includes(q));
+}
 // The "compress idle gaps" checkbox this replaces saved into the page's own entry;
 // an unchecked box carries over until the kit's idle setting is chosen.
 try { if (localStorage.getItem('timeline-kit-idle') == null && store.compress === false) axisSet.idle = 'show'; } catch {}
@@ -247,6 +270,12 @@ function scaleFor(Ms) {
 
 function render() {
   const Ms = state.sel.map(modelOf);
+  // Chips for the projects in what's shown, plus any still chosen: a chosen project
+  // that left the view stays chosen (picking another workstream doesn't silently drop
+  // the filter), and keeps its pressed chip so the fading has a visible cause.
+  const projects = [...new Set([...Ms.flatMap((M) => M.top.map(projectOf)), ...chosenProjects])].sort();
+  $('projects').innerHTML = '<span>projects:</span><span id="chips"></span>';
+  TimelineKit.projectChips($('chips'), projects, PROJECT_COLOR, chosenProjects, () => { state.keepScroll = true; render(); });
   const multi = Ms.length > 1;
   // Folding is per workstream, so it only means something with several shown.
   $('groups').style.display = multi ? '' : 'none';
@@ -289,7 +318,7 @@ function render() {
     for (const s of M.top) rows.push({ kind: 'session', h: SESSION_H, s, M, wi });
   });
   let y = AXIS_H;
-  const rowY = new Map();
+  const rowY = new Map(), fadedRows = new Set();
   for (const r of rows) { r.y = y; y += r.h; if (r.s) rowY.set(`${r.wi}:${r.s.id}`, r.y + 15); }
   const H = y + 8;
 
@@ -335,7 +364,9 @@ function render() {
       }
       continue;
     }
-    const s = r.s, e = M.extra.get(s.id);
+    const s = r.s, e = M.extra.get(s.id), faded = !matches(s, e);
+    if (faded) fadedRows.add(`${r.wi}:${s.id}`);
+    svg.push(`<g${faded ? ' class="tk-faded"' : ''}>`);
     const role = s.role || s.kind;
     // Hue says which project, as in claude-graph; the outline says the role. Canonical
     // is solid and anything else a light fill inside a colored outline, which leaves
@@ -347,7 +378,7 @@ function render() {
     // cy is the bar's centre line, which rowY gives messages too.
     const x0 = X(t0), x1 = Math.max(X(t1), x0 + 3), cy = r.y + 15, by = cy + TimelineKit.BAR_H / 2;
     const sub = M.subs.get(s.id) || [];
-    labels.push(`<div class="row sess" style="height:${r.h}px" data-sid="${esc(s.id)}" data-tip="${esc(`${s.id} (click to copy)\n${role} · ${s.model || s.kind}\nstarted ${fmtTime(t0)}\npeak ctx ${kfmt(s.peak_context)} · ${s.compaction_count || 0} compactions${sub.length ? ` · ${sub.length} subagents` : ''}\n${(s.prs || []).length} PRs\n\n${short(e.opening, 400)}`)}">`
+    labels.push(`<div class="row sess${faded ? ' tk-faded' : ''}" style="height:${r.h}px" data-sid="${esc(s.id)}" data-tip="${esc(`${s.id} (click to copy)\n${role} · ${s.model || s.kind}\nstarted ${fmtTime(t0)}\npeak ctx ${kfmt(s.peak_context)} · ${s.compaction_count || 0} compactions${sub.length ? ` · ${sub.length} subagents` : ''}\n${(s.prs || []).length} PRs\n\n${short(e.opening, 400)}`)}">`
       + `<span class="t"><i class="role${role === 'canonical' ? ' canon' : ''}" style="--c:${color}"></i>${esc(s.id.slice(0, 8))} <span class="pj">${esc(projectOf(s))}</span> <span class="chip${s.live ? ' live' : ''}">${esc(s.live ? 'live' : role)}</span></span>`
       + `<span class="d">${esc(short(e.opening, 80) || '—')}</span></div>`);
 
@@ -373,6 +404,7 @@ function render() {
       svg.push(TimelineKit.markSvg(TimelineKit.subStrip({ x0: a, x1: Math.max(X(ts(c.last_seen)), a + 2), y: by + 7, color }),
         { 'data-tip': `subagent ${c.id.slice(0, 8)}\n${fmtTime(ts(c.started))} · ${fmtDur(ts(c.last_seen) - ts(c.started))}\npeak ctx ${kfmt(c.peak_context)}` }));
     }
+    svg.push('</g>');
   }
 
   // Messages stay inside their workstream's lanes; a message between two
@@ -383,12 +415,14 @@ function render() {
     const x = X(m.t), ya = rowY.get(`${wi}:${m.fromRow}`);
     if (ya == null) continue;
     const yb = m.toRow ? rowY.get(`${wi}:${m.toRow}`) : null;
+    // A message fades with the sessions it touches, once all of them are filtered out.
+    const fade = fadedRows.has(`${wi}:${m.fromRow}`) && (!m.toRow || fadedRows.has(`${wi}:${m.toRow}`)) ? ' class="tk-faded"' : '';
     const tip = esc(`${fmtTime(m.t)} message${m.how ? ` (${m.how})` : ''}\n${m.from.slice(0, 8)} → ${m.to ? m.to.slice(0, 8) : `${m.to_raw} (unresolved)`}\n${m.summary}`);
     if (yb == null || yb === ya) {
-      svg.push(`<g data-tip="${tip}"><line x1="${x}" x2="${x}" y1="${ya}" y2="${ya - 13}" stroke="var(--message)" stroke-width="1.5" stroke-dasharray="${yb == null ? '2 2' : ''}"/><circle cx="${x}" cy="${ya - 14}" r="2.5" fill="var(--message)"/></g>`);
+      svg.push(`<g${fade} data-tip="${tip}"><line x1="${x}" x2="${x}" y1="${ya}" y2="${ya - 13}" stroke="var(--message)" stroke-width="1.5" stroke-dasharray="${yb == null ? '2 2' : ''}"/><circle cx="${x}" cy="${ya - 14}" r="2.5" fill="var(--message)"/></g>`);
     } else {
       const dir = yb > ya ? 1 : -1;
-      svg.push(`<g data-tip="${tip}"><line x1="${x}" x2="${x}" y1="${ya}" y2="${yb - dir * 5}" stroke="var(--message)" stroke-width="1.5" opacity=".75"/><path d="M${x - 3.5},${yb - dir * 7} l3.5,${dir * 6} l3.5,${-dir * 6}z" fill="var(--message)"/><circle cx="${x}" cy="${ya}" r="2.5" fill="var(--message)"/></g>`);
+      svg.push(`<g${fade} data-tip="${tip}"><line x1="${x}" x2="${x}" y1="${ya}" y2="${yb - dir * 5}" stroke="var(--message)" stroke-width="1.5" opacity=".75"/><path d="M${x - 3.5},${yb - dir * 7} l3.5,${dir * 6} l3.5,${-dir * 6}z" fill="var(--message)"/><circle cx="${x}" cy="${ya}" r="2.5" fill="var(--message)"/></g>`);
     }
   }
   svg.push('</svg>');
@@ -534,6 +568,8 @@ function init() {
   $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
   $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };
   $('zfit').onclick = () => { state.zoom = 1; render(); };
+  $('q').addEventListener('input', () => { state.keepScroll = true; render(); });
+  TimelineKit.themeControl($('theme-host'), axisSet);
   const fold = (all) => { state.collapsed = new Set(all ? state.sel.map(nameOf) : []); state.keepScroll = true; render(); };
   $('gcollapse').onclick = () => fold(true);
   $('gexpand').onclick = () => fold(false);

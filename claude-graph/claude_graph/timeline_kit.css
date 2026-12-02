@@ -62,3 +62,14 @@ button, input, select { font: inherit; }
 @keyframes tk-pulse { 50% { opacity: .3; } }
 .tk-prompt { fill: var(--tk-prompt, var(--tk-fg)); }
 .tk-chevron { fill: none; stroke: var(--tk-compact, #d9822b); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Project chips: the legend's filter. --c is the project's color. */
+.tk-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tk-chips button { font: inherit; font-size: var(--tk-fs-sm); color: var(--tk-muted); background: transparent;
+  cursor: pointer; border: 1px solid var(--tk-rule); border-radius: 999px; padding: 2px 9px; }
+.tk-chips button[aria-pressed="true"] { color: var(--tk-fg); border-color: var(--c, var(--tk-accent));
+  background: color-mix(in srgb, var(--c, var(--tk-accent)) 18%, transparent); }
+.tk-chips .tk-any { border-style: dashed; }
+.tk-chips button[data-p]::before { content: ""; display: inline-block; width: 10px; height: 10px;
+  border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+/* Filtered out: faded, not removed, so the lanes keep their places. */
+.tk-faded { opacity: .18; }
