@@ -673,7 +673,10 @@ function drawChart() {
       d.append(el("svg:title", {}, s.id + (hollow ? " · superseded: its pane was /cleared into a newer session" : " · on the frontier") + " (click to show and copy the id)"));
       d.addEventListener("click", ev => pillClick(s.id, ev, chartOpen, drawChart));
       pillLayer.append(d);
-    } else if ((labelRoom.get(s.id) && !s.folded) || s.id === selected || chartOpen.has(s.id)) {
+    } else if (s.folded ? foldNewest.has(s.id) && chartOpen.has(s.id)
+               : labelRoom.get(s.id) || s.id === selected || chartOpen.has(s.id)) {
+      // A folded row is one lane: only its ◆, once opened, becomes a pill there, or
+      // every selected or opened session's pill would stack on the same spot.
       const txt = pillText(s.id, chartOpen.has(s.id));
       const pill = el("svg:g", {class: "pill" + (off ? " dim" : ""), "data-fsid": s.id});
       pill.append(el("svg:title", {}, s.id + " (click to toggle and copy)"),
@@ -784,8 +787,10 @@ const folded = new Set();
 try { for (const p of JSON.parse(localStorage.getItem(FOLD_KEY) || "[]")) folded.add(String(p)); } catch (e) { /* storage blocked or junk */ }
 const canFold = () => !!slots && frontierMode === "project";
 function setFolded(ps, on) {
-  for (const p of ps) on ? folded.add(p) : folded.delete(p);
-  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (e) { /* storage blocked */ }
+  // Re-added on fold, so the set runs oldest first. A project not in this page stays
+  // folded for when it comes back; the cap keeps those from piling up forever.
+  for (const p of ps) { folded.delete(p); if (on) folded.add(p); }
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded].slice(-100))); } catch (e) { /* storage blocked */ }
   const before = flipSnapshot();
   relayout();
   redraw();
@@ -1070,10 +1075,14 @@ function tip(ev, s) {
 // under the cursor, since one bar no longer stands for one session there.
 function foldTip(ev, p) {
   const ms = msAt(ev.clientX - svg.getBoundingClientRect().left);
-  const on = shown.filter(s => s.folded && (s.project || "?") === p && s.vis.some(([a, b]) => a <= ms && ms <= b));
+  const all = shown.filter(s => s.folded && (s.project || "?") === p && s.vis.some(([a, b]) => a <= ms && ms <= b));
+  // Sessions the filter or the selection fades stay out of the list, as their bars fade.
+  const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;
+  const on = all.filter(s => matches(s) && (!focus || focus.has(s.id)));
+  const faded = all.length - on.length;
   tipEl.replaceChildren(
     el("div", {class: "id"}, p + " · " + fmtTime(ms)),
-    el("div", {class: "meta"}, on.length + " session" + (on.length === 1 ? "" : "s") + " active"),
+    el("div", {class: "meta"}, on.length + " session" + (on.length === 1 ? "" : "s") + " active" + (faded ? " · " + faded + " faded" : "")),
     ...on.slice(0, 6).map(s => el("div", {}, short(s.id) + "  " + (s.first_user || "").slice(0, 70))),
     ...(on.length > 6 ? [el("div", {class: "meta"}, "+" + (on.length - 6) + " more")] : []),
   );

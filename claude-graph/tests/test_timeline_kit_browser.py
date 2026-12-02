@@ -431,3 +431,24 @@ def test_a_folded_row_lists_the_sessions_active_under_the_cursor(browser):
     assert "aaaa1111" in text and "bbbb2222" in text
     assert page.errors == []
     page.close()
+
+
+def test_a_folded_row_leaves_filtered_sessions_out_of_its_list(browser):
+    page = _fold_page(browser)
+    page.click("#frontier .fgh .ftoggle")
+    page.fill("#q", "aaaa1111")
+    text = page.evaluate(
+        """() => {
+          const r = svg.getBoundingClientRect();
+          foldTip({clientX: r.left + x(Date.parse('2026-07-01T09:45:00Z')), clientY: r.top + 40}, 'repo');
+          return document.getElementById('tip').innerText;
+        }"""
+    )
+    assert "1 session active · 1 faded" in text
+    assert "aaaa1111" in text and "bbbb2222" not in text
+    # Selecting both sessions in turn leaves at most one pill on the folded row.
+    for sid in ["aaaa1111", "bbbb2222"]:
+        page.evaluate(f"select('{sid}')")
+        assert page.locator("#chart .pill").count() == 0
+    assert page.errors == []
+    page.close()
