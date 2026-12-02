@@ -139,6 +139,7 @@ def test_settings_default_then_persist_and_ignore_junk(kit):
         "threshold": "3h",
         "ends": "last",
         "prompts": "on",
+        "theme": "auto",
     }
     kit.evaluate(
         "() => { TimelineKit.saveSetting('threshold', '90m'); localStorage.setItem('timeline-kit-ends', 'sideways'); }"
@@ -148,6 +149,7 @@ def test_settings_default_then_persist_and_ignore_junk(kit):
         "threshold": "90m",
         "ends": "last",
         "prompts": "on",
+        "theme": "auto",
     }
 
 
@@ -252,6 +254,30 @@ def test_id_pills_keep_the_mono_font(browser):
             "() => { const t = document.querySelector('g.pill text'); return t && getComputedStyle(t).fontFamily; }"
         )
         assert fam and fam.startswith('"Atkinson Hyperlegible Mono"'), fam
+        assert page.errors == []
+    finally:
+        page.close()
+
+
+def test_claude_graph_theme_is_the_kit_setting_and_keeps_the_old_choice(browser):
+    page = browser.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)))
+    page.add_init_script("localStorage.setItem('claude-graph-theme', 'dark')")
+    page.route(
+        ORIGIN, lambda route: route.fulfill(body=render_html(_doc()), content_type="text/html")
+    )
+    page.goto(ORIGIN)
+    try:
+        assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+        assert (
+            page.locator("#tk-theme button[aria-pressed='true']").get_attribute("data-value")
+            == "dark"
+        )
+        page.click("#tk-theme button[data-value='auto']")
+        assert page.evaluate("document.documentElement.dataset.theme") is None
+        assert page.evaluate("localStorage.getItem('timeline-kit-theme')") == "auto"
+        assert page.locator("#legend .tk-any").count() == 1
         assert page.errors == []
     finally:
         page.close()

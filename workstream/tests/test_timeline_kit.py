@@ -412,3 +412,39 @@ def test_render_inlines_the_fonts():
     page = timeline.render([], datetime(2026, 7, 2, tzinfo=timezone.utc))
     assert timeline.FONTS_MARKER not in page
     assert page.count("data:font/woff2;base64,") == 2
+
+
+def test_chips_and_filter_fade_what_does_not_match_and_theme_is_shared(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    sessions = [
+        {
+            "id": c * 36,
+            "kind": "claude",
+            "role": "canonical",
+            "repos": [f"/x/{proj}"],
+            "started": "2026-07-01T09:00:00Z",
+            "last_seen": "2026-07-01T10:00:00Z",
+            "human_prompts": [["2026-07-01T09:05:00Z", prompt]],
+        }
+        for c, proj, prompt in (("a", "alpha", "fix the lanes"), ("b", "beta", "write docs"))
+    ]
+    html = timeline.render([_show("w", sessions)], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        faded = page.locator(".labels .sess.tk-faded")
+        assert faded.count() == 0
+        page.click("#chips button[data-p='beta']")
+        assert faded.count() == 1 and "alpha" in faded.inner_text()
+        assert page.locator(".scroll g.tk-faded rect.sbar").count() == 1
+        page.click("#chips .tk-any")
+        page.fill("#q", "lanes")
+        assert faded.count() == 1 and "beta" in faded.inner_text()
+        page.fill("#q", "")
+        assert faded.count() == 0
+        page.click("#tk-theme button[data-value='dark']")
+        assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+        assert page.evaluate("localStorage.getItem('timeline-kit-theme')") == "dark"
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()

@@ -54,7 +54,8 @@ _TEMPLATE = r"""<!doctype html>
 // Apply a saved theme before first paint; the main script runs after the embedded
 // document is parsed, which on a big page is long enough to flash the other theme.
 try {
-  const th = localStorage.getItem("claude-graph-theme");
+  // The kit's key, shared with workstream's page; this page's older key until it is set.
+  const th = localStorage.getItem("timeline-kit-theme") || localStorage.getItem("claude-graph-theme");
   if (th === "light" || th === "dark") document.documentElement.dataset.theme = th;
 } catch (e) { /* storage blocked: auto until the toggle is used */ }
 </script>
@@ -87,13 +88,6 @@ h1 { font-size: var(--tk-fs-xl); margin: 0 0 4px; font-weight: 600; }
   border-radius: var(--tk-radius); background: var(--panel); color: var(--fg); }
 .controls button { cursor: pointer; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 20px 10px; font-size: var(--tk-fs-sm); color: var(--muted); }
-.legend button { font: inherit; color: inherit; background: transparent; cursor: pointer;
-  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px; }
-.legend button[aria-pressed="true"] { color: var(--fg); border-color: var(--c, var(--sel));
-  background: color-mix(in srgb, var(--c, var(--sel)) 18%, transparent); }
-.legend .any { border-style: dashed; }
-.legend button[data-p]::before { content: ""; display: inline-block; width: 10px; height: 10px;
-  border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
 /* Inset from the window: the chart opens scrolled to the newest work, so a gutter at
    the axis start alone never shows; the panel itself has to stop short of the edges. */
 #chartrow { display: flex; align-items: flex-start; margin: 0 16px; border: 1px solid var(--rule);
@@ -257,9 +251,7 @@ __KIT_CSS__
   </div>
   <span class="hright">
     <button id="help" title="what the controls and marks do">?</button>
-    <span class="seg-toggle" id="theme" title="theme">
-      <button data-theme="auto">auto</button><button data-theme="light">light</button><button data-theme="dark">dark</button>
-    </span>
+    <span id="theme-host"></span>
   </span>
 </header>
 <div class="controls">
@@ -318,7 +310,7 @@ __KIT_CSS__
     <li>Pan: drag the chart with the mouse, sideways through time or up and down through lanes. A press that barely moves is still a click.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle, over and ends settings are remembered in this browser. Idle, over and ends are shared with the <code>workstream timeline</code> page.</p>
+  <p class="meta">The theme, frontier mode, align, links, rows, wakes, idle, over and ends settings are remembered in this browser. The theme, idle, over and ends are shared with the <code>workstream timeline</code> page.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -390,17 +382,6 @@ function frontierPill(id) {
   return p;
 }
 
-const THEME_KEY = "claude-graph-theme";
-function applyTheme(choice) {
-  if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
-  else delete document.documentElement.dataset.theme;
-  for (const b of document.querySelectorAll("#theme button")) b.setAttribute("aria-pressed", String(b.dataset.theme === choice));
-  try { localStorage.setItem(THEME_KEY, choice); } catch (e) { /* storage blocked: the choice lasts this visit */ }
-}
-let savedTheme = "auto";
-try { savedTheme = localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { /* same */ }
-for (const b of document.querySelectorAll("#theme button")) b.addEventListener("click", () => applyTheme(b.dataset.theme));
-applyTheme(savedTheme);
 
 // Sessions with any datable activity; undatable ones still appear in the list.
 const sessions = doc.sessions.map(s => {
@@ -464,7 +445,9 @@ for (const s of shown) lanes = Math.max(lanes, s.lane + 1);
 
 // idle / over / ends live in the timeline kit, shared with workstream's page. A gap is
 // a stretch of at least the `over` threshold in which no shown session has activity.
-const axisSet = TimelineKit.loadSettings({idle: "claude-graph-idle", ends: "claude-graph-ends"});
+const axisSet = TimelineKit.loadSettings({idle: "claude-graph-idle", ends: "claude-graph-ends", theme: "claude-graph-theme"});
+// The theme is a kit setting too, so one choice holds on both timeline pages.
+TimelineKit.themeControl(document.getElementById("theme-host"), axisSet);
 let sc = null;       // the kit's scale: x(), msAt(), and the gaps it was built with
 let pxPerHour = 6;
 let zoomed = false;  // once the user zooms, a toggle keeps their scale instead of refitting
@@ -513,28 +496,10 @@ if (anyDated) summary.title = "from " + fmtTime(t0) + " to " + fmtTime(t1);
 }
 drawSummary();
 
-// The legend doubles as the project filter: each chip toggles its project, and with
-// none chosen every project shows. Chips rather than <select multiple>, which needs
-// modifier keys on desktop and a modal picker on a phone.
+// The legend doubles as the project filter (the kit's chips, as on workstream's page).
 const legend = document.getElementById("legend");
 const chosenProjects = new Set();
-const anyChip = el("button", {class: "any", "aria-pressed": "true", title: "show every project"}, "all");
-anyChip.addEventListener("click", () => { chosenProjects.clear(); syncChips(); redraw(); });
-legend.append(anyChip);
-const chips = projects.map(p => {
-  const b = el("button", {"data-p": p, "aria-pressed": "false"}, p);
-  b.style.setProperty("--c", color.get(p));
-  b.addEventListener("click", () => {
-    chosenProjects.has(p) ? chosenProjects.delete(p) : chosenProjects.add(p);
-    syncChips(); redraw();
-  });
-  legend.append(b);
-  return b;
-});
-function syncChips() {
-  anyChip.setAttribute("aria-pressed", String(chosenProjects.size === 0));
-  for (const b of chips) b.setAttribute("aria-pressed", String(chosenProjects.has(b.dataset.p)));
-}
+TimelineKit.projectChips(legend, projects, color, chosenProjects, () => redraw());
 
 // What each mark means, drawn with the same classes the chart uses.
 const key = document.getElementById("key");

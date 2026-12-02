@@ -90,8 +90,9 @@ const TimelineKit = (() => {
   // Shared keys, so a choice made on one page holds on the other. `legacy` names a
   // page's older key, read once so an existing choice survives the move.
   const PREFIX = "timeline-kit-";
-  const CHOICES = {idle: ["collapse", "show"], threshold: Object.keys(THRESHOLDS), ends: ["last", "now"], prompts: ["on", "off"]};
-  const DEFAULTS = {idle: "collapse", threshold: "3h", ends: "last", prompts: "on"};
+  const CHOICES = {idle: ["collapse", "show"], threshold: Object.keys(THRESHOLDS), ends: ["last", "now"], prompts: ["on", "off"],
+    theme: ["auto", "light", "dark"]};
+  const DEFAULTS = {idle: "collapse", threshold: "3h", ends: "last", prompts: "on", theme: "auto"};
   function loadSettings(legacy = {}) {
     const out = {...DEFAULTS};
     for (const name of Object.keys(CHOICES)) {
@@ -325,11 +326,62 @@ const TimelineKit = (() => {
     ]);
   }
 
+  // ------------------------------------------------------------------ theme
+  // "auto" leaves the OS preference in charge. Each page also applies the saved choice
+  // in a <head> script, before first paint, so a dark choice doesn't flash light.
+  function applyTheme(choice) {
+    if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
+    else delete document.documentElement.dataset.theme;
+  }
+  function themeControl(host, settings) {
+    applyTheme(settings.theme);
+    const seg = document.createElement("span");
+    seg.id = "tk-theme";
+    seg.title = "theme";
+    segToggle(seg, [["auto", "auto", "follow the system setting"], ["light", "light"], ["dark", "dark"]],
+      settings.theme, value => { settings.theme = value; saveSetting("theme", value); applyTheme(value); });
+    host.append(seg);
+  }
+
+  // ---------------------------------------------------------- project chips
+  // A filter by project: each chip toggles its project, and with none chosen every
+  // project shows. Chips rather than <select multiple>, which needs modifier keys on
+  // desktop and a modal picker on a phone. `chosen` is the caller's Set; `onChange`
+  // runs after each change. Returns a function that redraws the chips' state.
+  function projectChips(host, projects, colors, chosen, onChange) {
+    host.classList.add("tk-chips");
+    const button = (label, title) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      if (title) b.title = title;
+      host.append(b);
+      return b;
+    };
+    const any = button("all", "show every project");
+    any.className = "tk-any";
+    any.addEventListener("click", () => { chosen.clear(); sync(); onChange(); });
+    const chips = projects.map(p => {
+      const b = button(p);
+      b.dataset.p = p;
+      b.style.setProperty("--c", colors.get(p));
+      b.addEventListener("click", () => { chosen.has(p) ? chosen.delete(p) : chosen.add(p); sync(); onChange(); });
+      return b;
+    });
+    function sync() {
+      any.setAttribute("aria-pressed", String(chosen.size === 0));
+      for (const b of chips) b.setAttribute("aria-pressed", String(chosen.has(b.dataset.p)));
+    }
+    sync();
+    return sync;
+  }
+
   return {
     HOUR, GAP_PX, THRESHOLDS, DEFAULTS, PALETTE, NO_PROJECT,
     projectColors, hashSlot,
     BAR_H, bar, lineage, liveDot, promptTick, chevron, prMark, subStrip, markSvg,
     loadSettings, saveSetting, findGaps, scale, fitPxPerHour, axisSvg, segToggle, axisControls, markControls,
+    applyTheme, themeControl, projectChips,
     fmtDur, fmtDay, fmtClock,
   };
 })();
