@@ -502,6 +502,7 @@ def _search_args(base, **over):
         force=False,
         codex=False,
         subagents=False,
+        include_self=False,
     )
     args.update(over)
     return SimpleNamespace(**args)
@@ -5186,3 +5187,44 @@ def test_fold_keeps_a_subagent_whose_session_is_gone(tmp_path):
         ("agent-x1.jsonl", ["agent-x1.jsonl"]),
     ]
     assert folded[0][2] >= 30.0  # the row's time is its newest hit's
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_search_leaves_out_the_session_running_it(tmp_path, capsys, monkeypatch):
+    base = tmp_path / "projects"
+    proj = base / "-proj"
+    proj.mkdir(parents=True)
+    me, other = "aaaa1111-0000-0000-0000-000000000000", "bbbb2222-0000-0000-0000-000000000000"
+    for sid in (me, other):
+        _titled(proj / f"{sid}.jsonl")
+    (proj / me / "subagents").mkdir(parents=True)
+    _titled(proj / me / "subagents" / "agent-x1.jsonl")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", me)
+    registry = [{"pid": 1, "sessionId": me}]
+    monkeypatch.setattr(cl, "_live_registry", lambda: registry)
+    cl.search_content_mode(_search_args(base, count=10), None)
+    out = capsys.readouterr().out
+    assert "bbbb2222" in out and "aaaa1111" not in out
+    assert "1 session containing" in out and "this session left out (--include-self)" in out
+
+    cl.search_content_mode(_search_args(base, count=10, include_self=True), None)
+    out = capsys.readouterr().out
+    assert "aaaa1111" in out and "left out" not in out
+
+    # An id inherited from a session that has ended is not the caller.
+    registry[:] = [{"pid": 2, "sessionId": other}]
+    monkeypatch.setattr(cl, "_process_table", lambda: [])
+    cl.search_content_mode(_search_args(base, count=10), None)
+    out = capsys.readouterr().out
+    assert "aaaa1111" in out and "left out" not in out
+    registry[:] = [{"pid": 1, "sessionId": me}]
+
+    # Only the caller matching reads as "nothing else", not as no match at all.
+    (proj / f"{other}.jsonl").unlink()
+    with pytest.raises(SystemExit):
+        cl.search_content_mode(_search_args(base), None)
+    assert "but this one (--include-self to list it)" in capsys.readouterr().out
+
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    cl.search_content_mode(_search_args(base), None)
+    assert "aaaa1111" in capsys.readouterr().out
