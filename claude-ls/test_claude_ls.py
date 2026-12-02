@@ -5200,6 +5200,8 @@ def test_search_leaves_out_the_session_running_it(tmp_path, capsys, monkeypatch)
     (proj / me / "subagents").mkdir(parents=True)
     _titled(proj / me / "subagents" / "agent-x1.jsonl")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", me)
+    registry = [{"pid": 1, "sessionId": me}]
+    monkeypatch.setattr(cl, "_live_registry", lambda: registry)
     cl.search_content_mode(_search_args(base, count=10), None)
     out = capsys.readouterr().out
     assert "bbbb2222" in out and "aaaa1111" not in out
@@ -5208,6 +5210,14 @@ def test_search_leaves_out_the_session_running_it(tmp_path, capsys, monkeypatch)
     cl.search_content_mode(_search_args(base, count=10, include_self=True), None)
     out = capsys.readouterr().out
     assert "aaaa1111" in out and "left out" not in out
+
+    # An id inherited from a session that has ended is not the caller.
+    registry[:] = [{"pid": 2, "sessionId": other}]
+    monkeypatch.setattr(cl, "_process_table", lambda: [])
+    cl.search_content_mode(_search_args(base, count=10), None)
+    out = capsys.readouterr().out
+    assert "aaaa1111" in out and "left out" not in out
+    registry[:] = [{"pid": 1, "sessionId": me}]
 
     # Only the caller matching reads as "nothing else", not as no match at all.
     (proj / f"{other}.jsonl").unlink()

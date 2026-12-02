@@ -4052,6 +4052,24 @@ def _fold_subagent_hits(
     return folded
 
 
+def _calling_session() -> Optional[str]:
+    """The live Claude session running this process, or None.
+
+    Only looked up when Claude Code's CLAUDE_CODE_SESSION_ID is set, so a plain
+    terminal pays nothing. The variable alone isn't trusted: a tmux pane or job
+    started from a session keeps it after the session ends, and a person typing
+    there is not that session. An id the live registry doesn't hold is dropped,
+    as workstream's store does.
+    """
+    if not os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        return None
+    registry = _live_registry()
+    sid = _me_session_id(registry)
+    if sid and registry and sid not in {r.get("sessionId") for r in registry}:
+        return None
+    return sid
+
+
 def search_content_mode(args, console: Optional[Console]):
     """Search for sessions containing query in conversation content.
 
@@ -4090,11 +4108,9 @@ def search_content_mode(args, console: Optional[Console]):
 
     # Run from inside a Claude session, the search's own command line puts the
     # query in that session's transcript, so the caller is always the newest hit.
-    # Claude Code exports the id to the shells it spawns; claude-down leaves
-    # itself out of its fleet the same way.
-    self_sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    self_sid = _calling_session() if not getattr(args, "include_self", False) else None
     left_out_self = False
-    if self_sid and not getattr(args, "include_self", False):
+    if self_sid:
         kept = [m for m in matches if (subagent_owner(m[1]) or m[1]).stem != self_sid]
         left_out_self = len(kept) < len(matches)
         matches = kept
@@ -4203,13 +4219,15 @@ def search_content_mode(args, console: Optional[Console]):
     # rather than the no-match message (the sessions do exist; we just didn't list
     # any).
     if not enriched and count > 0:
+        # Leaving out the caller can be what left only noise behind; say so.
+        note = "; this session left out (--include-self)" if left_out_self else ""
         if exclude_types:
             print(
                 f"No matches for '{query}' after excluding types: "
-                f"{', '.join(sorted(exclude_types))}"
+                f"{', '.join(sorted(exclude_types))}{note}"
             )
         else:
-            print(f"No prose matches for '{query}' (only base64/encoded hits found)")
+            print(f"No prose matches for '{query}' (only base64/encoded hits found){note}")
         return
 
     hl_pattern = re.compile(re.escape(query), 0 if case_sensitive else re.IGNORECASE)
