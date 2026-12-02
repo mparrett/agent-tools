@@ -272,6 +272,7 @@ __KIT_CSS__
   <span id="axis-controls" style="display: contents"></span>
   <span class="zoom">
     <span class="meta">zoom:</span>
+    <span class="seg-toggle" id="zpresets"><button data-days="1" title="fit the last day of the axis to the view">1d</button><button data-days="3" title="fit the last 3 days of the axis to the view">3d</button><button data-days="7" title="fit the last 7 days of the axis to the view">7d</button></span>
     <span class="seg-toggle"><button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button><button id="zin" title="zoom the time axis in (or ⌘/Ctrl + scroll, or pinch)">+</button></span>
   </span>
 </div>
@@ -306,7 +307,7 @@ __KIT_CSS__
     <li><b>ends: now</b> runs the axis to the moment you opened the page, so days without activity since the last session still show; <b>last activity</b> stops at the newest work. The page holds activity only up to when it was generated.</li>
     <li><b>wakes: mark</b> stripes activity in turns nobody typed: <code>/loop</code> and cron wakeups, background tasks finishing, messages from other sessions, and resumes nobody typed into. Under <b>idle: collapse</b>, a stretch only automation filled then folds like any idle one. Each session's detail lists its wakes and the context tokens they read.</li>
     <li><b>rows: compact</b> draws 18px lanes instead of 24px, so more of a busy window fits on screen.</li>
-    <li>Zoom: <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
+    <li>Zoom: <b>1d</b> / <b>3d</b> / <b>7d</b> fit the last day, three days or week before the axis end to the view. <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
     <li>Pan: drag the chart with the mouse, sideways through time or up and down through lanes. A press that barely moves is still a click.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
@@ -1041,6 +1042,8 @@ document.getElementById("clear").addEventListener("click", () => { selected = nu
 // Bumped by every zoom, so a drag in progress re-anchors instead of jumping.
 let zoomGen = 0;
 function zoom(f, at) {
+  zoomPreset = 0;
+  paintPresets();
   const wrap = document.getElementById("chartwrap");
   if (at === undefined) at = wrap.clientWidth / 2;
   // The svg sits right-aligned when narrower than the wrap, so measure from its edge.
@@ -1054,6 +1057,27 @@ function zoom(f, at) {
   wrap.scrollLeft += edge() + x(ms) - at;
 }
 document.getElementById("zin").addEventListener("click", () => zoom(1.5));
+// A preset fits the last N days before the axis end into the view and scrolls there.
+// Collapsed gaps inside that span are left out of the fit, as they are on screen, so
+// "3d" under idle: collapse shows three days of wall time, not three days of activity.
+let zoomPreset = 0;
+function paintPresets() {
+  for (const b of document.querySelectorAll("#zpresets button")) b.setAttribute("aria-pressed", String(+b.dataset.days === zoomPreset));
+}
+function zoomToDays(days) {
+  const wrap = document.getElementById("chartwrap");
+  const start = Math.max(t0, t1 - days * 864e5);
+  const gaps = sc.gaps.filter(([a, b]) => a >= start && b <= t1);
+  pxPerHour = TimelineKit.fitPxPerHour({t0: start, t1, gaps, room: wrap.clientWidth - LEFT - RIGHT, min: 2, max: 400});
+  zoomed = true;
+  rescale();
+  zoomGen++;
+  drawChart();
+  wrap.scrollLeft = 1e9;
+  zoomPreset = days;
+  paintPresets();
+}
+for (const b of document.querySelectorAll("#zpresets button")) b.addEventListener("click", () => zoomToDays(+b.dataset.days));
 document.getElementById("help").addEventListener("click", () => document.getElementById("guide").showModal());
 document.querySelector("#guide .gclose").addEventListener("click", () => document.getElementById("guide").close());
 // A click on the backdrop lands on the dialog element itself, outside its content.
@@ -1080,6 +1104,8 @@ function reaxis(change) {
   const edge = () => svg.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
   const ms = msAt(at - edge());
   change();
+  // The scale is kept but the gaps may change, so the view no longer spans the preset.
+  zoomPreset = 0; paintPresets();
   setAxis(); paintAxis(); drawSummary(); drawChart();
   wrap.scrollLeft += edge() + x(Math.min(ms, t1)) - at;
 }
