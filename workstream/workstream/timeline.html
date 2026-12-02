@@ -46,7 +46,6 @@ label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted)
 .scroll { overflow-x: auto; overflow-y: hidden; }
 svg text { fill: var(--muted); font-size: 11px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0; color: var(--muted); font-size: 12px; }
-.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; border-radius: 2px; }
 .details { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
 .card { background: var(--panel); border: 1px solid var(--faint); border-radius: 8px; padding: 10px 12px; }
 .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
@@ -72,7 +71,8 @@ svg a { cursor: pointer; }
 .labels .ws .caret { color: var(--muted); width: 10px; }
 /* The timeline kit (timeline_kit.css, inlined below) draws the axis and the segmented
    toggles in this page's colors. */
-:root { --tk-rule: var(--faint); --tk-muted: var(--muted); --tk-fg: var(--ink); --tk-accent: var(--canonical); --tk-panel: var(--panel); }
+:root { --tk-rule: var(--faint); --tk-muted: var(--muted); --tk-fg: var(--ink); --tk-accent: var(--canonical); --tk-panel: var(--panel);
+  --tk-live: var(--live); --tk-prompt: var(--prompt); --tk-compact: var(--compact); }
 /*__KIT_CSS__*/
 @media (max-width: 640px) { .board { grid-template-columns: 110px 1fr; } .labels .row .d { display: none; } }
 </style>
@@ -321,7 +321,8 @@ function render() {
         const color = { merged: 'var(--merged)', open: 'var(--open)', closed: 'var(--closed)' }[a.status] || 'var(--other)';
         const l = a.liveness || {};
         const tip = `${a.ref}\n${a.status}${l.head_ref ? ` · ${l.head_ref}` : ''}\n${l.merged_at ? 'merged' : 'updated'} ${fmtTime(a.t)}${(a.warnings || []).length ? '\n⚠ ' + a.warnings.join('\n⚠ ') : ''}`;
-        const mark = `<g data-tip="${esc(tip)}"><circle cx="${x}" cy="${r.y + r.h - 9}" r="5" fill="${color}"/><text x="${x}" y="${ty}" text-anchor="middle" style="fill:${color};font-weight:600">${esc(a.label)}</text></g>`;
+        const dot = TimelineKit.markSvg(TimelineKit.prMark({ cx: x, cy: r.y + r.h - 9, color, settled: a.status === 'merged' || a.status === 'closed' }));
+        const mark = `<g data-tip="${esc(tip)}">${dot}<text x="${x}" y="${ty}" text-anchor="middle" style="fill:${color};font-weight:600">${esc(a.label)}</text></g>`;
         const pr = /^gh:([^#]+)#(\d+)$/.exec(a.ref);
         svg.push(pr ? `<a href="https://github.com/${esc(pr[1])}/pull/${pr[2]}" target="_blank" rel="noopener">${mark}</a>` : mark);
       }
@@ -336,7 +337,8 @@ function render() {
     const color = role === 'subagent' ? 'var(--subagent)' : PROJECT_COLOR.get(projectOf(s));
     const fill = role === 'canonical' ? color : `color-mix(in srgb, ${color} 22%, var(--panel))`;
     const t0 = ts(s.started), t1 = s.live ? NOW : ts(s.last_seen);
-    const x0 = X(t0), x1 = Math.max(X(t1), x0 + 3), by = r.y + 9;
+    // cy is the bar's centre line, which rowY gives messages too.
+    const x0 = X(t0), x1 = Math.max(X(t1), x0 + 3), cy = r.y + 15, by = cy + TimelineKit.BAR_H / 2;
     const sub = M.subs.get(s.id) || [];
     labels.push(`<div class="row sess" style="height:${r.h}px" data-sid="${esc(s.id)}" data-tip="${esc(`${s.id} (click to copy)\n${role} · ${s.model || s.kind}\nstarted ${fmtTime(t0)}\npeak ctx ${kfmt(s.peak_context)} · ${s.compaction_count || 0} compactions${sub.length ? ` · ${sub.length} subagents` : ''}\n${(s.prs || []).length} PRs\n\n${short(e.opening, 400)}`)}">`
       + `<span class="t"><i class="role${role === 'canonical' ? ' canon' : ''}" style="--c:${color}"></i>${esc(s.id.slice(0, 8))} <span class="pj">${esc(projectOf(s))}</span> <span class="chip${s.live ? ' live' : ''}">${esc(s.live ? 'live' : role)}</span></span>`
@@ -344,24 +346,25 @@ function render() {
 
     for (const iv of s.intervals || []) {
       const a = ts(iv.at), b = Math.min(ts(iv.released_at) || Infinity, ts(iv.expires) || Infinity, NOW);
-      svg.push(`<rect x="${X(a)}" y="${by + 13}" width="${Math.max(2, X(b) - X(a))}" height="3" rx="1.5" fill="var(--claim)" data-tip="${esc(`canonical claim from ${fmtTime(a)}${iv.released_at ? `\nreleased ${fmtTime(ts(iv.released_at))}` : `\nexpires ${iv.expires}`}\n${iv.note || ''}`)}"/>`);
+      svg.push(`<rect x="${X(a)}" y="${by + 2}" width="${Math.max(2, X(b) - X(a))}" height="3" rx="1.5" fill="var(--claim)" data-tip="${esc(`canonical claim from ${fmtTime(a)}${iv.released_at ? `\nreleased ${fmtTime(ts(iv.released_at))}` : `\nexpires ${iv.expires}`}\n${iv.note || ''}`)}"/>`);
     }
-    svg.push(`<rect x="${x0}" y="${by}" width="${x1 - x0}" height="10" rx="5" fill="${fill}" stroke="${color}" stroke-width="1.5" data-tip="${esc(`${s.id.slice(0, 8)} · ${projectOf(s)} · ${role}\n${fmtTime(t0)} → ${s.live ? 'now (live)' : fmtTime(t1)}`)}"/>`);
-    if (s.live) svg.push(`<circle cx="${x1}" cy="${by + 5}" r="4" fill="var(--live)"><animate attributeName="opacity" values="1;.3;1" dur="2s" repeatCount="indefinite"/></circle>`);
+    svg.push(TimelineKit.markSvg(TimelineKit.bar({ x0, x1, cy, color, style: role === 'canonical' ? 'solid' : 'outline' }),
+      { class: 'sbar', 'data-tip': `${s.id.slice(0, 8)} · ${projectOf(s)} · ${role}\n${fmtTime(t0)} → ${s.live ? 'now (live)' : fmtTime(t1)}` }));
+    if (s.live) svg.push(TimelineKit.markSvg(TimelineKit.liveDot({ cx: x1, cy })));
     if (state.tools) for (const [at, tool, cmd] of s.last_tools || []) {
-      svg.push(`<circle cx="${X(ts(at))}" cy="${by + 5}" r="1.8" fill="var(--tool)" stroke="var(--panel)" stroke-width=".8" data-tip="${esc(`${fmtTime(ts(at))} ${tool}\n${cmd}`)}"/>`);
+      svg.push(`<circle cx="${X(ts(at))}" cy="${cy}" r="1.8" fill="var(--tool)" stroke="var(--panel)" stroke-width=".8" data-tip="${esc(`${fmtTime(ts(at))} ${tool}\n${cmd}`)}"/>`);
     }
-    for (const p of e.prompts) {
-      const x = X(p.t);
-      svg.push(`<rect x="${x - 1}" y="${by - 3}" width="2" height="16" fill="var(--prompt)" data-tip="${esc(`${fmtTime(p.t)} prompt\n${short(p.text, 400)}`)}"/>`);
+    if (axisSet.prompts === 'on') for (const p of e.prompts) {
+      svg.push(TimelineKit.markSvg(TimelineKit.promptTick({ x: X(p.t), cy }), { 'data-tip': `${fmtTime(p.t)} prompt\n${short(p.text, 400)}` }));
     }
     for (const l of e.lifecycle) {
-      const x = X(l.t);
-      svg.push(`<path d="M${x},${by - 1} l6,6 l-6,6 l-6,-6z" fill="var(--compact)" data-tip="${esc(`${fmtTime(l.t)}\n${l.text}`)}"/>`);
+      svg.push(TimelineKit.markSvg(TimelineKit.chevron({ x: X(l.t), cy }), { 'data-tip': `${fmtTime(l.t)}\n${l.text}` }));
     }
+    // Subagents run under the parent's bar, in its hue, so they read as part of it.
     for (const c of sub) {
-      const a = X(ts(c.started)), b = Math.max(X(ts(c.last_seen)), a + 2);
-      svg.push(`<rect x="${a}" y="${by + 20}" width="${b - a}" height="6" rx="1" fill="var(--subagent)" data-tip="${esc(`subagent ${c.id.slice(0, 8)}\n${fmtTime(ts(c.started))} · ${fmtDur(ts(c.last_seen) - ts(c.started))}\npeak ctx ${kfmt(c.peak_context)}`)}"/>`);
+      const a = X(ts(c.started));
+      svg.push(TimelineKit.markSvg(TimelineKit.subStrip({ x0: a, x1: Math.max(X(ts(c.last_seen)), a + 2), y: by + 7, color }),
+        { 'data-tip': `subagent ${c.id.slice(0, 8)}\n${fmtTime(ts(c.started))} · ${fmtDur(ts(c.last_seen) - ts(c.started))}\npeak ctx ${kfmt(c.peak_context)}` }));
     }
   }
 
@@ -430,12 +433,25 @@ function details(M) {
 }
 
 function legend() {
+  // Each sample is the mark itself, drawn by the kit at legend size.
+  const K = TimelineKit, m = (x) => K.markSvg(x);
+  const sw = (inner, w = 26) => `<svg width="${w}" height="16" viewBox="0 0 ${w} 16" style="vertical-align:-4px;margin-right:4px;overflow:visible">${inner}</svg>`;
+  const ink = 'var(--ink)';
   const items = [
-    ['var(--ink)', 'canonical session (solid; hue = project)'], ['ROLE_OUTLINE', 'ancillary session (outlined)'], ['var(--subagent)', 'subagent'],
-    ['var(--prompt)', 'prompt'], ['var(--compact)', 'latest lifecycle event (compaction, resume)'], ['var(--claim)', 'canonical claim'],
-    ['var(--message)', 'message'], ['var(--merged)', 'merged PR'], ['var(--open)', 'open PR'], ['repeating-linear-gradient(45deg, var(--faint) 0 2px, transparent 2px 5px)', 'idle gap (collapsed)'],
+    [m(K.bar({ x0: 1, x1: 25, cy: 8, h: 10, color: ink })), 'canonical session (hue = project)'],
+    [m(K.bar({ x0: 1, x1: 25, cy: 8, h: 10, color: ink, style: 'outline' })), 'ancillary session'],
+    [m(K.subStrip({ x0: 1, x1: 25, y: 6, color: ink })), 'subagent (parent\'s hue)'],
+    [m(K.liveDot({ cx: 8, cy: 8 })), 'live', 16],
+    ...(axisSet.prompts === 'on' ? [[m(K.promptTick({ x: 8, cy: 8, h: 8 })), 'prompt', 16]] : []),
+    [m(K.chevron({ x: 8, cy: 12, h: 4 })), 'latest lifecycle event (compaction, resume)', 16],
+    ['<rect x="1" y="6" width="24" height="3" rx="1.5" fill="var(--claim)"/>', 'canonical claim'],
+    ['<line x1="8" x2="8" y1="14" y2="4" stroke="var(--message)" stroke-width="1.5"/><circle cx="8" cy="14" r="2.5" fill="var(--message)"/>', 'message', 16],
+    [m(K.prMark({ cx: 8, cy: 8, color: 'var(--merged)', settled: true })), 'merged PR', 16],
+    [m(K.prMark({ cx: 8, cy: 8, color: 'var(--open)', settled: false })), 'open PR', 16],
+    ['<rect x="1" y="2" width="24" height="12" fill="url(#lg-hatch)" stroke="var(--faint)"/>', 'idle gap (collapsed)'],
   ];
-  $('legend').innerHTML = items.map(([c, t]) => `<span><i style="${c === 'ROLE_OUTLINE' ? 'background:color-mix(in srgb, var(--ink) 22%, var(--panel));border:1.5px solid var(--ink)' : `background:${c};border:1px solid var(--faint)`}"></i>${esc(t)}</span>`).join('')
+  const defs = '<svg width="0" height="0" style="position:absolute"><defs><pattern id="lg-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--faint)" stroke-width="2"/></pattern></defs></svg>';
+  $('legend').innerHTML = defs + items.map(([svg, t, w]) => `<span>${sw(svg, w)}${esc(t)}</span>`).join('')
     + `<span>generated ${esc(fmtTime(NOW))}</span>`;
 }
 
@@ -506,6 +522,7 @@ function init() {
   window.onhashchange = () => select(selFromHash());
   $('tools').checked = state.tools;
   TimelineKit.axisControls($('axis-controls'), axisSet, () => render());
+  TimelineKit.markControls($('axis-controls'), axisSet, () => { state.keepScroll = true; render(); legend(); });
   $('tools').onchange = (e) => { state.tools = store.tools = e.target.checked; save(); state.keepScroll = true; render(); };
   $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
   $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };

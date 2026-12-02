@@ -185,7 +185,6 @@ svg text { fill: var(--muted); font-size: 11px; }
 .autohatch line { stroke: var(--bg); stroke-width: 2.5; }
 .auto { pointer-events: none; }
 .seg { cursor: pointer; }
-.lineage { stroke: var(--muted); stroke-dasharray: 3 3; fill: none; }
 .edge { stroke: var(--sel); stroke-width: 1.5; fill: none; opacity: .8; }
 /* Ambient links (links: cross-project / all): faint until hovered. */
 .edge.ambient { stroke-width: 1.2; opacity: .3; cursor: help; }
@@ -330,6 +329,8 @@ function fmtDur(ms) {
   const h = Math.floor(m / 60);
   return h < 24 ? h + "h" + (m % 60 ? String(m % 60).padStart(2, "0") + "m" : "") : Math.floor(h / 24) + "d" + (h % 24 ? h % 24 + "h" : "");
 }
+// A kit mark ({tag, attrs}) as an SVG node, with page-only attributes added.
+const kitEl = (m, extra = {}) => el("svg:" + m.tag, {...m.attrs, ...extra});
 function el(tag, attrs, text) {
   const n = tag.startsWith("svg:") ? document.createElementNS(NS, tag.slice(4)) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
@@ -524,7 +525,7 @@ function keyItem(label, draw) {
 }
 keyItem("active stretch", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)"})));
 keyItem("open, idle", sv => sv.append(el("svg:line", {x1: 2, x2: 26, y1: 7, y2: 7, class: "span"})));
-keyItem("/clear: same pane, next session", sv => sv.append(el("svg:path", {d: "M2,3 C14,3 14,11 26,11", class: "lineage"})));
+keyItem("/clear: same pane, next session", sv => sv.append(kitEl(TimelineKit.lineage({xa: 2, ya: 3, xb: 26, yb: 11}))));
 keyItem("shares a PR, branch or file (which ones are drawn follows the links: setting)", sv => sv.append(el("svg:path", {d: "M2,12 Q14,-2 26,12", class: "edge"})));
 keyItem("faded: filtered out, or unrelated to the selection", sv => sv.append(el("svg:rect", {x: 2, y: 2, width: 24, height: 10, rx: 3, fill: "var(--muted)", class: "dim"})));
 keyItem("session id: click to toggle and copy", sv => {
@@ -595,7 +596,9 @@ function drawChart() {
       const a = members[i - 1], b = members[i];
       const ya = laneY(a.lane) + LANE_H / 2, yb = laneY(b.lane) + LANE_H / 2;
       const xa = x(a.vis[a.vis.length - 1][1]), xb = x(b.vis[0][0]);
-      svg.append(el("svg:path", {d: `M${xa},${ya} C${(xa + xb) / 2},${ya} ${(xa + xb) / 2},${yb} ${xb},${yb}`, class: "lineage" + (focus && !(focus.has(a.id) && focus.has(b.id)) ? " dim" : "")}));
+      const hop = kitEl(TimelineKit.lineage({xa, ya, xb, yb}));
+      if (focus && !(focus.has(a.id) && focus.has(b.id))) hop.classList.add("dim");
+      svg.append(hop);
     }
   }
 
@@ -639,7 +642,7 @@ function drawChart() {
     const first = s.vis[0][0], last = s.vis[s.vis.length - 1][1];
     grp.append(el("svg:line", {x1: x(first), x2: x(last), y1: y, y2: y, class: "span"}));
     for (const [a, b] of s.vis) {
-      const r = el("svg:rect", {x: x(a), y: y - BAR_H / 2, width: Math.max(2, x(b) - x(a)), height: BAR_H, rx: 3, fill: color.get(s.project || "?"), class: "seg", "data-id": s.id});
+      const r = kitEl(TimelineKit.bar({x0: x(a), x1: x(b), cy: y, h: BAR_H, color: color.get(s.project || "?")}), {class: "seg", "data-id": s.id});
       r.addEventListener("mousemove", ev => tip(ev, s));
       r.addEventListener("mouseleave", () => tip(null));
       r.addEventListener("click", () => select(s.id));

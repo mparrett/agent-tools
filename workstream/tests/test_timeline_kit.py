@@ -155,7 +155,7 @@ def test_review_fixes_claims_clamp_legacy_compress_and_startless_subagents(real_
         # 10:00→14:00 and 14:00→18:00, not one 8h gap over the subagent.
         assert page.locator(".tk-gap").count() == 2
         width = float(page.locator(".scroll svg").get_attribute("width"))
-        claim = page.locator("rect[fill='var(--claim)']")
+        claim = page.locator(".scroll rect[fill='var(--claim)']")
         assert float(claim.get_attribute("x")) + float(claim.get_attribute("width")) <= width
         assert page.errors == []
     finally:
@@ -208,10 +208,11 @@ def test_sessions_wear_their_project_hue_and_role_by_outline(real_cache, tmp_pat
     p, b, page = _page(sync_api, html)
     try:
         want = page.evaluate("Object.fromEntries(TimelineKit.projectColors(['alpha', 'beta']))")
-        bars = page.locator("rect[stroke-width='1.5'][data-tip]")
+        bars = page.locator("rect.sbar")
         assert bars.count() == 2
         canon, anc = bars.nth(0), bars.nth(1)
-        assert canon.get_attribute("fill") == canon.get_attribute("stroke") == want["alpha"]
+        assert canon.get_attribute("fill") == want["alpha"]
+        assert canon.get_attribute("stroke") is None
         assert anc.get_attribute("stroke") == want["beta"]
         assert anc.get_attribute("fill").startswith(f"color-mix(in srgb, {want['beta']} 22%")
         assert page.locator(".labels .pj").all_text_contents() == ["alpha", "beta"]
@@ -225,3 +226,71 @@ def test_project_of_follows_claude_graphs_naming(tmp_path):
     assert timeline.project_of({"repos": ["/x/alpha/"], "cwd": "/elsewhere"}) == "alpha"
     assert timeline.project_of({"repos": [], "cwd": str(tmp_path / "nowhere")}) is None
     assert timeline.project_of({}) is None
+
+
+def test_marks_take_the_kit_shapes_and_prompts_toggle(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    parent = "a" * 36
+    show = _show(
+        "w",
+        [
+            {
+                "id": parent,
+                "kind": "claude",
+                "role": "canonical",
+                "repos": ["/x/alpha"],
+                "started": "2026-07-01T09:00:00Z",
+                "last_seen": "2026-07-01T12:00:00Z",
+                "human_prompts": [["2026-07-01T09:05:00Z", "go"]],
+            },
+            {
+                "id": "c" * 36,
+                "kind": "subagent",
+                "parent_id": parent,
+                "started": "2026-07-01T10:00:00Z",
+                "last_seen": "2026-07-01T10:30:00Z",
+            },
+        ],
+    )
+    show["frontier"]["timeline"] = [
+        ["2026-07-01T11:00:00Z", "lifecycle", f"{parent[:8]} SessionStart(compact)"]
+    ]
+    show["frontier"]["anchors"] = [
+        {
+            "ref": "gh:o/r#1",
+            "scheme": "gh",
+            "value": "o/r#1",
+            "status": "merged",
+            "liveness": {"merged_at": "2026-07-01T10:00:00Z"},
+        },
+        {
+            "ref": "gh:o/r#2",
+            "scheme": "gh",
+            "value": "o/r#2",
+            "status": "open",
+            "liveness": {"updated_at": "2026-07-01T11:00:00Z"},
+        },
+    ]
+    html = timeline.render([show], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        hue = page.locator("rect.sbar").get_attribute("fill")
+        # The subagent runs under its parent, in the parent's hue.
+        strip = page.locator(".scroll rect[opacity='0.55']")
+        assert strip.count() == 1 and strip.get_attribute("fill") == hue
+        assert page.locator(".scroll .tk-chevron").count() == 1
+        # Merged is filled, open is a ring.
+        merged = page.locator(".scroll circle[stroke='var(--merged)']")
+        ring = page.locator(".scroll circle[stroke='var(--open)']")
+        assert merged.get_attribute("fill") == "var(--merged)"
+        assert ring.get_attribute("fill") == "var(--tk-panel)"
+        assert page.locator(".scroll .tk-prompt").count() == 1
+        assert page.locator("#legend .tk-prompt").count() == 1
+        page.click("#tk-prompts button[data-value='off']")
+        assert page.locator(".scroll .tk-prompt").count() == 0
+        assert page.locator("#legend .tk-prompt").count() == 0
+        assert page.evaluate("localStorage.getItem('timeline-kit-prompts')") == "off"
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
