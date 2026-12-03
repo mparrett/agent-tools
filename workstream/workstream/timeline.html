@@ -64,12 +64,31 @@ code { font-family: var(--tk-mono); font-size: var(--tk-fs-sm); }
 [data-tip] { cursor: default; }
 .sess { cursor: copy; }
 .projects { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; font-size: var(--tk-fs-sm); color: var(--muted); }
+.projects > span:first-child { white-space: nowrap; }
 #q { font: inherit; padding: 4px 8px; border: 1px solid var(--faint); border-radius: var(--tk-radius); background: var(--panel); color: var(--ink); }
 .labels i.role { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px;
   background: color-mix(in srgb, var(--c) 22%, var(--panel)); border: 1.5px solid var(--c); box-sizing: border-box; }
 .labels i.role.canon { background: var(--c); }
 .labels .pj { color: var(--muted); font-weight: 400; }
 svg a { cursor: pointer; }
+/* The cell above the labels holds the fold-all buttons when several workstreams show. */
+.labels .lhead { display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--grid); }
+.labels .lhead button { font-size: var(--tk-fs-xs); padding: 1px 6px; color: var(--muted); }
+.labels .ws.info { background: color-mix(in srgb, var(--canonical) 10%, var(--panel)); }
+.labels .ws .wsinfo { margin-left: auto; font-size: var(--tk-fs-xs); padding: 0 6px; color: var(--muted); }
+.labels .ws .wsinfo[aria-pressed="true"] { color: var(--ink); border-color: var(--canonical); }
+/* A folded workstream's sessions, drawn translucent on its header so overlap stacks darker. */
+.fbar { fill-opacity: .38; pointer-events: none; }
+.fstrip { fill: transparent; cursor: default; }
+.apill { stroke-width: 1; }
+svg a:hover .apill { stroke-width: 2; }
+.card .close { float: right; font-size: var(--tk-fs-xs); padding: 0 6px; }
+.card dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; font-size: var(--tk-fs-sm); }
+.card dt { color: var(--muted); }
+.card dd { margin: 0; overflow-wrap: anywhere; }
+#dev { margin-top: 14px; }
+#dev .card { font-size: var(--tk-fs-sm); }
+.zoomctl { margin-left: auto; }
 .pick { position: relative; }
 .menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 300px; max-width: calc(100vw - 32px); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--faint); border-radius: var(--tk-radius); padding: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
 .menu .bar { display: flex; gap: 6px; padding: 2px 4px 6px; border-bottom: 1px solid var(--grid); margin-bottom: 4px; }
@@ -93,26 +112,26 @@ svg a { cursor: pointer; }
     <h1 id="title">Workstreams</h1>
     <span class="sub" id="meta"></span>
     <span id="theme-host" style="margin-left: auto"></span>
+    <button id="devbtn" aria-pressed="false" title="where this page's data came from, and counts of what it holds">dev</button>
   </header>
   <div class="controls">
+    <span class="tk-control-label">workstream:</span>
     <div class="pick">
       <button id="pickbtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="menu" id="menu" hidden></div>
     </div>
     <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="28">
-    <span class="tk-control" id="groups"><span class="tk-control-label">groups:</span><span class="seg-toggle">
-      <button id="gcollapse" title="fold every workstream to its header">collapse all</button><button id="gexpand" title="unfold every workstream">expand all</button>
-    </span></span>
-    <span class="tk-control"><span class="tk-control-label">zoom:</span><span class="seg-toggle">
-      <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to width">fit</button>
-    </span></span>
     <span id="axis-controls" style="display: contents"></span>
     <span class="tk-control"><span class="tk-control-label">tool calls:</span><span id="tools"></span></span>
+    <span class="tk-control zoomctl"><span class="tk-control-label">zoom:</span><span class="seg-toggle">
+      <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to width">fit</button>
+    </span></span>
   </div>
   <div class="projects" id="projects"></div>
   <div class="board" id="board"></div>
   <div class="legend" id="legend"></div>
   <div class="details" id="details"></div>
+  <div id="dev" hidden></div>
 </main>
 <div id="tip"></div>
 <script id="data" type="application/json">/*__DATA__*/</script>
@@ -120,7 +139,7 @@ svg a { cursor: pointer; }
 <script>
 const DATA = JSON.parse(document.getElementById('data').textContent);
 
-const AXIS_H = 28, WS_H = 30, GROUP_H = 20, ANCHOR_H = 52, SESSION_H = 46;
+const AXIS_H = 28, WS_H = 30, WS_FOLDED_H = 46, GROUP_H = 20, ANCHOR_H = 60, SESSION_H = 46;
 const PAD_PX = 24;
 const NOW = Date.parse(DATA.generated_at);
 // timeline.py names each session's project as claude-graph does, so the kit's name
@@ -165,7 +184,8 @@ function matches(s, e) {
 // The "compress idle gaps" checkbox this replaces saved into the page's own entry;
 // an unchecked box carries over until the kit's idle setting is chosen.
 try { if (localStorage.getItem('timeline-kit-idle') == null && store.compress === false) axisSet.idle = 'show'; } catch {}
-const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1 };
+// `info` is the keyOf a workstream whose details are open, with several shown.
+const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1, info: null, dev: store.dev ?? false };
 const nameOf = (i) => DATA.workstreams[i].frontier.workstream.name || DATA.workstreams[i].frontier.workstream.id;
 // What `collapsed` holds: the same name-or-id the picker shows, since a workstream can lack a name.
 const keyOf = (M) => M.F.workstream.name || M.F.workstream.id;
@@ -274,11 +294,9 @@ function render() {
   // that left the view stays chosen (picking another workstream doesn't silently drop
   // the filter), and keeps its pressed chip so the fading has a visible cause.
   const projects = [...new Set([...Ms.flatMap((M) => M.top.map(projectOf)), ...chosenProjects])].sort();
-  $('projects').innerHTML = '<span>projects:</span><span id="chips"></span>';
+  $('projects').innerHTML = '<span>filter by project:</span><span id="chips"></span>';
   TimelineKit.projectChips($('chips'), projects, PROJECT_COLOR, chosenProjects, () => { state.keepScroll = true; render(); });
   const multi = Ms.length > 1;
-  // Folding is per workstream, so it only means something with several shown.
-  $('groups').style.display = multi ? '' : 'none';
   const sessionsOf = (M) => M.top.length, liveOf = (M) => M.top.filter((s) => s.live).length;
   const nSess = Ms.reduce((n, M) => n + sessionsOf(M), 0), nLive = Ms.reduce((n, M) => n + liveOf(M), 0);
   const liveChip = nLive ? ` · <span class="chip live">${nLive} live</span>` : '';
@@ -294,11 +312,10 @@ function render() {
   }
   pickLabel();
 
-  // Collapsed workstreams keep their header but leave the scale, so their
-  // activity does not stretch the axis.
-  const shown = Ms.filter((M) => !(multi && state.collapsed.has(keyOf(M))));
-  const scaled = shown.length ? shown : Ms;
-  const sc = scaleFor(scaled);
+  // A collapsed workstream still draws its activity, on its header row, so it
+  // stays in the scale.
+  const sc = scaleFor(Ms);
+  state.sc = sc;
   // Marks that are not activity (a claim still open when the page was written) can
   // reach past the axis; they stop at its ends. NaN stays NaN.
   const X = (t) => sc.x(Math.min(Math.max(t, sc.t0), sc.t1));
@@ -310,8 +327,9 @@ function render() {
   Ms.forEach((M, wi) => {
     const name = keyOf(M);
     if (multi) {
-      rows.push({ kind: 'ws', h: WS_H, M });
-      if (state.collapsed.has(name)) return;
+      const folded = state.collapsed.has(name);
+      rows.push({ kind: 'ws', h: folded ? WS_FOLDED_H : WS_H, M, wi, folded });
+      if (folded) return;
     }
     if (M.repos.length) { rows.push({ kind: 'group', h: GROUP_H, text: 'Anchors' }); for (const r of M.repos) rows.push({ kind: 'repo', h: ANCHOR_H, repo: r, M }); }
     rows.push({ kind: 'group', h: GROUP_H, text: 'Sessions' });
@@ -322,19 +340,24 @@ function render() {
   for (const r of rows) { r.y = y; y += r.h; if (r.s) rowY.set(`${r.wi}:${r.s.id}`, r.y + 15); }
   const H = y + 8;
 
-  const labels = [`<div style="height:${AXIS_H}px;border-bottom:1px solid var(--grid)"></div>`];
+  // Folding is per workstream, so its buttons only show with several.
+  const labels = [multi
+    ? `<div class="lhead" id="groups" style="height:${AXIS_H}px"><button id="gcollapse" title="fold every workstream to its header">collapse all</button><button id="gexpand" title="unfold every workstream">expand all</button></div>`
+    : `<div style="height:${AXIS_H}px;border-bottom:1px solid var(--grid)"></div>`];
   const svg = [`<svg width="${sc.width}" height="${H}" xmlns="http://www.w3.org/2000/svg">`,
     TimelineKit.axisSvg(sc, { height: H, axisH: AXIS_H, tip: 'data-tip', now: axisSet.ends === 'now' })];
 
   for (const r of rows) {
     const M = r.M;
     if (r.kind === 'ws') {
-      const W = M.F.workstream, closed = state.collapsed.has(keyOf(M)), live = liveOf(M);
-      labels.push(`<div class="ws" style="height:${r.h}px" data-ws="${esc(keyOf(M))}" data-tip="${esc(`${W.title}\n${W.name} · ${W.state}\n${closed ? 'click to expand' : 'click to collapse'}`)}">`
+      const W = M.F.workstream, closed = r.folded, live = liveOf(M), key = keyOf(M), open = state.info === key;
+      labels.push(`<div class="ws${open ? ' info' : ''}" style="height:${r.h}px" data-ws="${esc(key)}" data-tip="${esc(`${W.title}\n${W.name} · ${W.state}\n${closed ? 'click to expand' : 'click to collapse'}`)}">`
         + `<span class="caret">${closed ? '▸' : '▾'}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(W.name)}</span>`
-        + `<span class="chip${live ? ' live' : ''}">${live ? `${live} live` : `${sessionsOf(M)}`}</span></div>`);
+        + `<span class="chip${live ? ' live' : ''}">${live ? `${live} live` : `${sessionsOf(M)}`}</span>`
+        + `<button class="wsinfo" data-ws-info="${esc(key)}" aria-pressed="${open}" title="${open ? 'close this workstream\'s details' : 'show this workstream\'s details below the timeline'}">info</button></div>`);
       svg.push(`<rect x="0" y="${r.y}" width="100%" height="${r.h}" fill="var(--panel)"/><line x1="0" x2="100%" y1="${r.y}" y2="${r.y}" stroke="var(--faint)"/><line x1="0" x2="100%" y1="${r.y + r.h}" y2="${r.y + r.h}" stroke="var(--faint)"/>`);
       svg.push(`<text class="wstitle" x="8" y="${r.y + 19}" style="fill:var(--ink);font-size:var(--tk-fs-sm)">${esc(short(W.title, 120))}</text>`);
+      if (closed) svg.push(foldStrip(M, r, X));
       continue;
     }
     if (r.kind === 'group') {
@@ -346,19 +369,21 @@ function render() {
     if (r.kind === 'repo') {
       const list = M.anchors.filter((a) => a.repo === r.repo && !isNaN(a.t)).sort((a, b) => a.t - b.t);
       labels.push(`<div class="row" style="height:${r.h}px"><span class="t">${esc(r.repo)}</span><span class="d">${list.length} anchors</span></div>`);
-      // Stack labels on up to three levels so clustered PRs stay legible.
+      // Stack labels on up to three levels so clustered PRs stay legible. Each label is
+      // a pill, so a PR link has something the size of a fingertip to click.
       const levelEnd = [-1e9, -1e9, -1e9];
       for (const a of list) {
-        const x = X(a.t), half = a.label.length * 3.6 + 2;
+        const x = X(a.t), half = a.label.length * 3.4 + 7;
         let lv = levelEnd.findIndex((end) => x - half >= end);
         if (lv < 0) lv = levelEnd.indexOf(Math.min(...levelEnd));
         levelEnd[lv] = x + half;
-        const ty = r.y + r.h - 18 - lv * 11;
+        const ty = r.y + r.h - 18 - lv * 15;
         const color = { merged: 'var(--merged)', open: 'var(--open)', closed: 'var(--closed)' }[a.status] || 'var(--other)';
         const l = a.liveness || {};
         const tip = `${a.ref}\n${a.status}${l.head_ref ? ` · ${l.head_ref}` : ''}\n${l.merged_at ? 'merged' : 'updated'} ${fmtTime(a.t)}${(a.warnings || []).length ? '\n⚠ ' + a.warnings.join('\n⚠ ') : ''}`;
         const dot = TimelineKit.markSvg(TimelineKit.prMark({ cx: x, cy: r.y + r.h - 9, color, settled: a.status === 'merged' || a.status === 'closed' }));
-        const mark = `<g data-tip="${esc(tip)}">${dot}<text x="${x}" y="${ty}" text-anchor="middle" style="fill:${color};font-weight:600">${esc(a.label)}</text></g>`;
+        const pill = `<rect class="apill" x="${x - half}" y="${ty - 10}" width="${half * 2}" height="14" rx="7" fill="color-mix(in srgb, ${color} 12%, var(--panel))" stroke="${color}"/>`;
+        const mark = `<g data-tip="${esc(tip)}">${dot}${pill}<text x="${x}" y="${ty}" text-anchor="middle" style="fill:${color};font-weight:600">${esc(a.label)}</text></g>`;
         const pr = /^gh:([^#]+)#(\d+)$/.exec(a.ref);
         svg.push(pr ? `<a href="https://github.com/${esc(pr[1])}/pull/${pr[2]}" target="_blank" rel="noopener">${mark}</a>` : mark);
       }
@@ -425,6 +450,8 @@ function render() {
       svg.push(`<g${fade} data-tip="${tip}"><line x1="${x}" x2="${x}" y1="${ya}" y2="${yb - dir * 5}" stroke="var(--message)" stroke-width="1.5" opacity=".75"/><path d="M${x - 3.5},${yb - dir * 7} l3.5,${dir * 6} l3.5,${-dir * 6}z" fill="var(--message)"/><circle cx="${x}" cy="${ya}" r="2.5" fill="var(--message)"/></g>`);
     }
   }
+  // Header and group rows paint opaque backgrounds, so weekends go over the rows.
+  if (axisSet.weekends === 'dim') svg.push(TimelineKit.weekendSvg(sc, { top: AXIS_H - 14, height: H }));
   svg.push('</svg>');
 
   const left = document.querySelector('.scroll')?.scrollLeft;
@@ -437,7 +464,40 @@ function render() {
   state.keepScroll = false;
   pin();
 
-  if (multi) summaries(Ms); else details(Ms[0]);
+  const info = multi && Ms.find((M) => keyOf(M) === state.info);
+  if (!info) state.info = null;
+  if (info) details(info, true); else if (multi) summaries(Ms); else details(Ms[0]);
+  devPanel(Ms, sc);
+}
+
+// A folded workstream's header carries its sessions' bars: translucent, in each
+// session's project hue, so where several overlap the strip darkens, as a folded
+// project does on claude-graph's page. A transparent strip under them takes the
+// hover and lists what ran at that moment.
+function foldStrip(M, r, X) {
+  const cy = r.y + 35, out = [`<rect class="fstrip" data-fold="${r.wi}" x="0" y="${cy - 9}" width="100%" height="18"/>`];
+  for (const s of M.top) {
+    const t0 = ts(s.started), t1 = s.live ? NOW : ts(s.last_seen);
+    if (isNaN(t0)) continue;
+    const x0 = X(t0), x1 = Math.max(X(t1), x0 + 3);
+    const faded = !matches(s, M.extra.get(s.id));
+    out.push(TimelineKit.markSvg(TimelineKit.bar({ x0, x1, cy, h: 10, color: PROJECT_COLOR.get(projectOf(s)) }),
+      { class: `fbar${faded ? ' tk-faded' : ''}` }));
+    // The strip under the bars takes the hover, so nothing drawn on it may.
+    if (s.live) out.push(TimelineKit.markSvg(TimelineKit.liveDot({ cx: x1, cy }), { 'pointer-events': 'none' }));
+  }
+  return out.join('');
+}
+
+// What a folded strip's tooltip says: the sessions active at time t, filtered-out
+// ones counted rather than listed.
+function foldTip(M, t) {
+  const at = M.top.filter((s) => ts(s.started) <= t && t <= (s.live ? NOW : ts(s.last_seen)));
+  const shown = at.filter((s) => matches(s, M.extra.get(s.id)));
+  const lines = shown.slice(0, 6).map((s) => `${s.id.slice(0, 8)} · ${projectOf(s)} · ${s.role || s.kind}${s.live ? ' · live' : ''}\n  ${short(M.extra.get(s.id).opening, 70) || '—'}`);
+  if (shown.length > 6) lines.push(`+${shown.length - 6} more`);
+  if (at.length > shown.length) lines.push(`${at.length - shown.length} filtered out`);
+  return `${keyOf(M)} · ${fmtTime(t)}\n${lines.length ? lines.join('\n') : 'no session active'}\n(click the header to expand)`;
 }
 
 // Repeated lines (one per unresolved message, say) collapse to a count.
@@ -456,12 +516,41 @@ function summaries(Ms) {
       `${M.anchors.length} anchors · ${(F.tasks || []).length} tasks`,
     ].filter(Boolean);
     return `<div class="card"><h2>${esc(W.name)}</h2><p style="margin:0 0 6px">${esc(W.title)}</p>${list(facts)}`
-      + `<button data-only="${esc(W.name)}" style="margin-top:6px">show only this</button></div>`;
+      + `<button data-only="${esc(W.name)}" style="margin-top:6px">show only this</button> <button data-ws-info="${esc(keyOf(M))}" style="margin-top:6px">details</button></div>`;
   }).join('');
 }
 
-function details(M) {
-  const F = M.F, cards = [];
+// The workstream itself: what its header can't fit. With several shown it opens
+// from the header's info button, and closes from here or there.
+function aboutCard(M, closable) {
+  const F = M.F, W = F.workstream, top = M.top;
+  const live = top.filter((s) => s.live).length, subs = (F.sessions || []).length - top.length;
+  const projects = [...new Set(top.map(projectOf))].sort();
+  const t0 = Math.min(...top.map((s) => ts(s.started)).filter((t) => !isNaN(t)));
+  const t1 = Math.max(...top.map((s) => (s.live ? NOW : ts(s.last_seen))).filter((t) => !isNaN(t)));
+  const byStatus = new Map();
+  for (const a of M.anchors) byStatus.set(a.status || 'other', (byStatus.get(a.status || 'other') || 0) + 1);
+  const row = (k, v) => (v === '' || v == null ? '' : `<dt>${k}</dt><dd>${v}</dd>`);
+  const dot = (p) => `<span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${PROJECT_COLOR.get(p)};margin-right:4px"></span>`;
+  return `<div class="card" style="grid-column: 1 / -1">`
+    + (closable ? `<button class="close" data-ws-info="${esc(keyOf(M))}">close</button>` : '')
+    + `<h2>Workstream</h2><p style="margin:0 0 8px"><b>${esc(W.title)}</b></p><dl>`
+    + row('name', `<code>${esc(W.name || '—')}</code>`)
+    + row('id', W.id ? `<code>${esc(W.id)}</code>` : '')
+    + row('state', esc(W.state) + (W.closed_note ? ` · ${esc(W.closed_note)}` : ''))
+    + row('as of', esc(F.as_of || ''))
+    + row('sessions', `${top.length}${live ? ` · <span class="chip live">${live} live</span>` : ''}${subs ? ` · ${subs} subagents` : ''}`)
+    + row('active', isFinite(t0) ? `${esc(fmtTime(t0))} → ${esc(fmtTime(t1))}` : '')
+    + row('projects', projects.map((p) => `${dot(p)}${esc(p)}`).join(' · '))
+    + row('anchors', M.anchors.length ? [...byStatus].map(([k, n]) => `${n} ${esc(k)}`).join(' · ') : 'none')
+    + row('messages', String(M.messages.length))
+    + `</dl>`
+    + (closable ? `<button data-only="${esc(W.name)}" style="margin-top:8px">show only this</button>` : '')
+    + `</div>`;
+}
+
+function details(M, closable = false) {
+  const F = M.F, cards = [aboutCard(M, closable)];
   const rec = F.recommendation;
   if (rec) cards.push(`<div class="card"><h2>Recommendation</h2><p style="margin:0 0 6px"><b>${esc(rec.action)}</b> <code>${esc((rec.session_id || '').slice(0, 8))}</code></p>${list((rec.why || []).map(esc))}</div>`);
   if ((F.loose_ends || []).length) cards.push(`<div class="card"><h2>Loose ends</h2>${list(F.loose_ends.map(esc))}</div>`);
@@ -471,6 +560,49 @@ function details(M) {
   if ((F.tasks || []).length) cards.push(`<div class="card"><h2>Tasks</h2>${list(F.tasks.map((t) => esc(typeof t === 'string' ? t : JSON.stringify(t))))}</div>`);
   if ((F.warnings || []).length) cards.push(`<div class="card"><h2>Warnings</h2>${list(F.warnings.map(esc))}</div>`);
   $('details').innerHTML = cards.join('');
+}
+
+// For whoever maintains the page: where its data came from (filled in by the CLI
+// that wrote it) and counts of what it holds and draws.
+function devPanel(Ms, sc) {
+  $('devbtn').setAttribute('aria-pressed', String(state.dev));
+  const host = $('dev');
+  host.hidden = !state.dev;
+  if (!state.dev) return;
+  const D = DATA.dev || {}, weft = D.weft || {};
+  const all = DATA.workstreams.map((w, i) => modelOf(i));
+  const sum = (Ms2, f) => Ms2.reduce((n, M) => n + f(M), 0);
+  const counts = (Ms2) => ({
+    workstreams: Ms2.length,
+    sessions: sum(Ms2, (M) => M.top.length),
+    subagents: sum(Ms2, (M) => (M.F.sessions || []).length - M.top.length),
+    live: sum(Ms2, (M) => M.top.filter((s) => s.live).length),
+    anchors: sum(Ms2, (M) => M.anchors.length),
+    messages: sum(Ms2, (M) => M.messages.length),
+    'timeline rows': sum(Ms2, (M) => (M.F.timeline || []).length),
+    prompts: sum(Ms2, (M) => M.top.reduce((n, s) => n + M.extra.get(s.id).prompts.length, 0)),
+    'tool calls': sum(Ms2, (M) => M.top.reduce((n, s) => n + (s.last_tools || []).length, 0)),
+    projects: new Set(Ms2.flatMap((M) => M.top.map(projectOf))).size,
+  });
+  const inPage = counts(all), drawn = counts(Ms);
+  const kb = (n) => (n == null ? '?' : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`);
+  const row = (k, v) => (v === '' || v == null ? '' : `<dt>${esc(k)}</dt><dd>${v}</dd>`);
+  const source = row('generated', esc(fmtTime(NOW)) + (D.build_seconds != null ? ` in ${D.build_seconds}s` : ''))
+    + row('by', D.version ? `workstream ${esc(D.version)}` : '')
+    + row('command', D.command ? `<code>${esc(D.command)}</code>` : '')
+    + row('weft', weft.version ? esc(weft.version) : '')
+    + row('store', weft.store ? `<code>${esc(weft.store)}</code>` : '')
+    + row('log', weft.log ? `<code>${esc(weft.log)}</code> · ${weft.events ?? '?'} events · ${kb(weft.bytes)}` : '')
+    + row('namespace', weft.ns ? esc(weft.ns) : '')
+    + row('weft nodes', D.weft_nodes != null ? String(D.weft_nodes) : '')
+    + row('recent sessions scanned', D.recent_sessions != null ? String(D.recent_sessions) : '')
+    + row('page data', kb(new TextEncoder().encode($('data').textContent).length));
+  const stats = Object.keys(inPage).map((k) => row(k, `${drawn[k]}${drawn[k] !== inPage[k] ? ` <span style="color:var(--muted)">of ${inPage[k]}</span>` : ''}`)).join('')
+    + row('idle gaps collapsed', String(sc.gaps.length))
+    + row('px per hour', sc.pxPerHour.toFixed(1))
+    + row('axis', `${esc(fmtTime(sc.t0))} → ${esc(fmtTime(sc.t1))}`);
+  host.innerHTML = `<div class="details" style="margin-top:0"><div class="card"><h2>Source</h2><dl>${source || '<dt>—</dt><dd>written without dev info</dd>'}</dl></div>`
+    + `<div class="card"><h2>Stats for nerds (shown of in page)</h2><dl>${stats}</dl></div></div>`;
 }
 
 function legend() {
@@ -547,6 +679,17 @@ function init() {
     else if (t.matches('[data-only-i]')) { ev.preventDefault(); select([+t.dataset.onlyI]); open(false); }
   });
   document.addEventListener('click', (ev) => {
+    const fa = ev.target.closest('#gcollapse, #gexpand');
+    if (fa) { fold(fa.id === 'gcollapse'); return; }
+    const inf = ev.target.closest('[data-ws-info]');
+    if (inf) {
+      const n = inf.dataset.wsInfo;
+      state.info = state.info === n ? null : n;
+      state.keepScroll = true;
+      render();
+      if (state.info) $('details').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     const ws = ev.target.closest('[data-ws]');
     if (ws) {
       const n = ws.dataset.ws;
@@ -558,6 +701,8 @@ function init() {
     const only = ev.target.closest('[data-only]');
     if (only) { select(DATA.workstreams.map((_, i) => i).filter((i) => nameOf(i) === only.dataset.only)); scrollTo(0, 0); }
   });
+  // Hoisted for the board's fold-all buttons, which render() redraws.
+  function fold(all) { state.collapsed = new Set(all ? state.sel.map(nameOf) : []); state.keepScroll = true; render(); }
   state.sel = selFromHash();
   for (const box of menu.querySelectorAll('input[data-i]')) box.checked = state.sel.includes(+box.dataset.i);
   window.onhashchange = () => select(selFromHash());
@@ -570,9 +715,7 @@ function init() {
   $('zfit').onclick = () => { state.zoom = 1; render(); };
   $('q').addEventListener('input', () => { state.keepScroll = true; render(); });
   TimelineKit.themeControl($('theme-host'), axisSet);
-  const fold = (all) => { state.collapsed = new Set(all ? state.sel.map(nameOf) : []); state.keepScroll = true; render(); };
-  $('gcollapse').onclick = () => fold(true);
-  $('gexpand').onclick = () => fold(false);
+  $('devbtn').onclick = () => { state.dev = store.dev = !state.dev; save(); state.keepScroll = true; render(); };
   let rz; window.onresize = () => { clearTimeout(rz); rz = setTimeout(render, 150); };
 
   const tip = $('tip');
@@ -585,9 +728,13 @@ function init() {
     }, () => {});
   });
   document.addEventListener('mousemove', (ev) => {
-    const el = ev.target.closest('[data-tip]');
+    const strip = ev.target.closest('[data-fold]');
+    const el = strip || ev.target.closest('[data-tip]');
     if (!el) { tip.style.display = 'none'; return; }
-    tip.textContent = el.getAttribute('data-tip');
+    if (strip) {
+      const px = ev.clientX - strip.ownerSVGElement.getBoundingClientRect().left;
+      tip.textContent = foldTip(state.sel.map(modelOf)[+strip.dataset.fold], state.sc.msAt(px));
+    } else tip.textContent = el.getAttribute('data-tip');
     tip.style.display = 'block';
     const r = tip.getBoundingClientRect();
     tip.style.left = Math.min(ev.clientX + 14, innerWidth - r.width - 8) + 'px';

@@ -321,13 +321,14 @@ __KIT_CSS__
     <li>Id pills (<code>c8…</code>): click to expand and copy the full session id.</li>
     <li><b>idle: collapse</b> (the default) squeezes every stretch in which no shown session was active into a narrow hatched band labelled with its length; hover the band for its dates. <b>over</b> sets how long a stretch must be to collapse: 90 minutes, 3 hours or 6 hours. <b>idle: show</b> draws time at full width.</li>
     <li><b>ends: now</b> runs the axis to the moment you opened the page, so days without activity since the last session still show; <b>last activity</b> stops at the newest work. The page holds activity only up to when it was generated.</li>
+    <li><b>weekends: dim</b> shades Saturdays and Sundays, so work days stand out.</li>
     <li><b>activity</b> says what counts as work. <b>all</b> (the default) counts every turn alike. <b>human</b> counts only turns a person started: activity in turns nobody typed (<code>/loop</code> and cron wakeups, background tasks finishing, messages from other sessions, and resumes nobody typed into) is striped, and under <b>idle: collapse</b> a stretch only automation filled folds like any idle one. These automated turns are <i>wakes</i>: each session's detail lists its wakes and the context tokens they read.</li>
     <li><b>rows: compact</b> draws 18px lanes instead of 24px, so more of a busy window fits on screen.</li>
     <li>Zoom: <b>1d</b> / <b>3d</b> / <b>7d</b> fit the last day, three days or week before the axis end to the view. <b>−</b> / <b>+</b>, or ⌘/Ctrl + scroll, or pinch, around the point under the cursor. A plain scroll moves the page.</li>
     <li>Pan: drag the chart with the mouse, sideways through time or up and down through lanes. A press that barely moves is still a click.</li>
     <li>The filter box matches id, project, PR or prompt text; project chips pick projects. Filtered-out sessions fade rather than disappear.</li>
   </ul>
-  <p class="meta">The theme, frontier mode, align, folded projects, links, rows, activity, idle, over and ends settings are remembered in this browser. The theme, idle, over and ends are shared with the <code>workstream timeline</code> page.</p>
+  <p class="meta">The theme, frontier mode, align, folded projects, links, rows, activity, idle, over, ends and weekends settings are remembered in this browser. The theme, idle, over, ends and weekends are shared with the <code>workstream timeline</code> page.</p>
 </dialog>
 <main>
   <section id="list"></section>
@@ -575,7 +576,7 @@ function drawChart() {
   defs.append(apat);
   svg.append(defs);
   const g = el("svg:g");
-  g.innerHTML = TimelineKit.axisSvg(sc, {height, axisH: TOP, now: axisSet.ends === "now" && anyDated});
+  g.innerHTML = TimelineKit.axisSvg(sc, {height, axisH: TOP, now: axisSet.ends === "now" && anyDated, weekends: axisSet.weekends === "dim"});
   svg.append(g);
 
   const focus = selected ? new Set([selected, ...neighbors.get(selected).map(n => n.other)]) : null;

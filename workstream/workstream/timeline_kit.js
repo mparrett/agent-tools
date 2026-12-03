@@ -91,8 +91,8 @@ const TimelineKit = (() => {
   // page's older key, read once so an existing choice survives the move.
   const PREFIX = "timeline-kit-";
   const CHOICES = {idle: ["collapse", "show"], threshold: Object.keys(THRESHOLDS), ends: ["last", "now"], prompts: ["on", "off"],
-    theme: ["auto", "light", "dark"]};
-  const DEFAULTS = {idle: "collapse", threshold: "3h", ends: "last", prompts: "on", theme: "auto"};
+    theme: ["auto", "light", "dark"], weekends: ["show", "dim"]};
+  const DEFAULTS = {idle: "collapse", threshold: "3h", ends: "last", prompts: "on", theme: "auto", weekends: "show"};
   function loadSettings(legacy = {}) {
     const out = {...DEFAULTS};
     for (const name of Object.keys(CHOICES)) {
@@ -195,12 +195,16 @@ const TimelineKit = (() => {
   // ticks "one": one label row; a midnight shows the day, any other tick the time.
   // ticks "two": the day on top wherever it changes, the time beneath every tick.
   // tip "title" uses a native tooltip; "data-tip" leaves it to the page's own.
-  function axisSvg(sc, {height, axisH = 28, ticks = "one", tip = "title", now = false}) {
+  // weekends: shade each Saturday and Sunday (local time), so work days stand out.
+  function axisSvg(sc, {height, axisH = 28, ticks = "one", tip = "title", now = false, weekends = false}) {
     const {x, inGap, t0, t1, gaps, pxPerHour} = sc;
     const out = [];
     out.push(`<defs><pattern id="tk-gaphatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)" class="tk-gaphatch"><line x1="0" y1="0" x2="0" y2="6"/></pattern></defs>`);
     const tipAttr = text => (tip === "data-tip" ? ` data-tip="${esc(text)}"` : "");
     const tipTitle = text => (tip === "title" ? `<title>${esc(text)}</title>` : "");
+
+    // Weekend shading goes under everything.
+    if (weekends) out.push(weekendSvg(sc, {top: axisH - 14, height}));
 
     // Bands first, so gridlines and labels paint over them. Two gaps split by a brief
     // blip sit side by side, so a band label that would overprint the last is left off.
@@ -267,6 +271,25 @@ const TimelineKit = (() => {
     return out.join("");
   }
 
+  // A translucent band over each Saturday and Sunday (local time), from `top` down to
+  // `height`. axisSvg draws it under the rows; a page whose rows paint opaque
+  // backgrounds draws it over them instead. A weekend inside a collapsed gap maps
+  // onto the gap band, where the hatching already says nothing happened.
+  function weekendSvg(sc, {top, height}) {
+    const {x, t0, t1} = sc, out = [];
+    const d = new Date(t0);
+    d.setHours(0, 0, 0, 0);
+    for (; d.getTime() <= t1; d.setDate(d.getDate() + 1)) {
+      const day = d.getDay();
+      if (day !== 0 && day !== 6) continue;
+      const next = new Date(d);
+      next.setDate(next.getDate() + 1);
+      const xa = x(Math.max(d.getTime(), t0)), xb = x(Math.min(next.getTime(), t1));
+      if (xb > xa) out.push(`<rect class="tk-weekend" x="${xa}" y="${top}" width="${xb - xa}" height="${Math.max(0, height - top)}"/>`);
+    }
+    return out.join("");
+  }
+
   // ---------------------------------------------------------------- controls
   // A segmented toggle: one button per [value, label, title], the current one pressed.
   function segToggle(container, options, current, onPick) {
@@ -305,7 +328,7 @@ const TimelineKit = (() => {
     host.append(wrap);
   }
 
-  // The axis settings as toggles, in `host` (any element): idle, threshold, ends.
+  // The axis settings as toggles, in `host` (any element): idle, threshold, ends, weekends.
   // `onChange(name, value)` runs after the setting is saved.
   function axisControls(host, settings, onChange) {
     const group = (label, name, options) => controlGroup(host, settings, onChange, label, name, options);
@@ -317,6 +340,10 @@ const TimelineKit = (() => {
     group("ends", "ends", [
       ["last", "last activity", "the axis stops at the latest activity"],
       ["now", "now", "the axis runs to now, so a quiet spell since the last activity shows"],
+    ]);
+    group("weekends", "weekends", [
+      ["show", "show", "draw Saturdays and Sundays like any other day"],
+      ["dim", "dim", "shade Saturdays and Sundays, so work days stand out"],
     ]);
   }
 
@@ -348,8 +375,10 @@ const TimelineKit = (() => {
   }
 
   // ---------------------------------------------------------- project chips
-  // A filter by project: each chip toggles its project, and with none chosen every
-  // project shows. Chips rather than <select multiple>, which needs modifier keys on
+  // A filter by project: with none chosen every project shows, and every chip is lit
+  // to say so; "all" pressed beside unlit chips read as a broken selector. Clicking a
+  // lit chip then narrows to that project alone, and after that each click toggles
+  // its project. Choosing every project, or unchoosing the last, is the same as none. Chips rather than <select multiple>, which needs modifier keys on
   // desktop and a modal picker on a phone. `chosen` is the caller's Set; `onChange`
   // runs after each change. Returns a function that redraws the chips' state.
   function projectChips(host, projects, colors, chosen, onChange) {
@@ -369,12 +398,16 @@ const TimelineKit = (() => {
       const b = button(p);
       b.dataset.p = p;
       b.style.setProperty("--c", colors.get(p));
-      b.addEventListener("click", () => { chosen.has(p) ? chosen.delete(p) : chosen.add(p); sync(); onChange(); });
+      b.addEventListener("click", () => {
+        chosen.has(p) ? chosen.delete(p) : chosen.add(p);
+        if (chosen.size === projects.length) chosen.clear();
+        sync(); onChange();
+      });
       return b;
     });
     function sync() {
       any.setAttribute("aria-pressed", String(chosen.size === 0));
-      for (const b of chips) b.setAttribute("aria-pressed", String(chosen.has(b.dataset.p)));
+      for (const b of chips) b.setAttribute("aria-pressed", String(chosen.size === 0 || chosen.has(b.dataset.p)));
     }
     sync();
     return sync;
@@ -384,7 +417,7 @@ const TimelineKit = (() => {
     HOUR, GAP_PX, THRESHOLDS, DEFAULTS, PALETTE, NO_PROJECT,
     projectColors, hashSlot,
     BAR_H, bar, lineage, liveDot, promptTick, chevron, prMark, subStrip, markSvg,
-    loadSettings, saveSetting, findGaps, scale, fitPxPerHour, axisSvg, segToggle, axisControls, markControls,
+    loadSettings, saveSetting, findGaps, scale, fitPxPerHour, axisSvg, weekendSvg, segToggle, axisControls, markControls,
     applyTheme, themeControl, projectChips,
     fmtDur, fmtDay, fmtClock,
   };

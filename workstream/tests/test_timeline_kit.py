@@ -453,3 +453,106 @@ def test_chips_and_filter_fade_what_does_not_match_and_theme_is_shared(real_cach
     finally:
         b.close()
         p.stop()
+
+
+def test_a_folded_workstream_draws_its_sessions_on_its_header(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    html = timeline.render(_two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
+    p, b, page = _page(sync_api, html)
+    try:
+        assert page.locator("rect.fbar").count() == 0
+        page.click("#gcollapse")
+        # The expanded bars go and each header carries its sessions instead.
+        assert page.locator("rect.sbar").count() == 0
+        assert page.locator("rect.fbar").count() == 2
+        strip = page.locator("[data-fold='0']")
+        bar = page.locator("rect.fbar").first.bounding_box()
+        page.mouse.move(bar["x"] + bar["width"] / 2, strip.bounding_box()["y"] + 9)
+        tip = page.locator("#tip").inner_text()
+        assert "aaaaaaaa" in tip and "one" in tip
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_a_workstreams_info_button_opens_its_details_and_leaves_the_fold_alone(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    html = timeline.render(_two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
+    p, b, page = _page(sync_api, html)
+    try:
+        assert page.locator("#details h2", has_text="Workstream").count() == 0
+        page.click("[data-ws-info='two'] >> nth=0")
+        assert page.locator("rect.sbar").count() == 2
+        card = page.locator("#details .card").first
+        assert "workstream" in card.inner_text().lower() and "two" in card.inner_text()
+        page.click("#details .close")
+        assert page.locator("#details h2", has_text="Workstream").count() == 0
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_the_dev_panel_says_where_the_data_came_from(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    dev = timeline.dev_info(
+        {
+            "version": "0.1",
+            "store": "/x/.weft",
+            "log": "/x/.weft/log.jsonl",
+            "events": 7,
+            "actor": "user:someone",
+        },
+        home="/y",
+        weft_nodes=3,
+        build_seconds=0.5,
+        missing=None,
+    )
+    assert dev == {
+        "weft_nodes": 3,
+        "build_seconds": 0.5,
+        "weft": {"version": "0.1", "store": "/x/.weft", "log": "/x/.weft/log.jsonl", "events": 7},
+    }
+    # Paths under home lose the account name.
+    assert timeline.dev_info(
+        {"store": "/home/me/.weft"}, home="/home/me", command="x -o /home/me/t.html"
+    ) == {"command": "x -o ~/t.html", "weft": {"store": "~/.weft"}}
+    html = timeline.render(
+        _two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all", dev=dev
+    )
+    p, b, page = _page(sync_api, html)
+    try:
+        assert page.locator("#dev").is_hidden()
+        page.click("#devbtn")
+        text = page.locator("#dev").inner_text()
+        assert "/x/.weft" in text and "7 events" in text and "someone" not in text
+        assert page.evaluate("JSON.parse(localStorage.getItem('ws-timeline')).dev") is True
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_an_anchor_label_is_a_pill(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    show = _show("w", [])
+    show["frontier"]["anchors"] = [
+        {
+            "ref": "gh:o/r#467",
+            "scheme": "gh",
+            "value": "o/r#467",
+            "status": "merged",
+            "liveness": {"merged_at": "2026-07-01T09:30:00Z"},
+        },
+    ]
+    html = timeline.render([show], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        pill = page.locator("a rect.apill")
+        assert pill.count() == 1
+        assert pill.bounding_box()["width"] >= 30
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()

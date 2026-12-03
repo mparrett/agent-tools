@@ -491,6 +491,14 @@ def create(
     return get(node["id"])
 
 
+def env() -> Optional[dict]:
+    """`weft env`: the store, log and namespace in use; None when weft can't say."""
+    try:
+        return _run(["env"])
+    except WeftError:
+        return None
+
+
 def export_nodes() -> dict[str, dict]:
     """One `weft export --include claims`, by node id: what `get` needs beside
     `show`. A caller resolving several workstreams fetches it once and passes
