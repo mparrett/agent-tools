@@ -482,6 +482,8 @@ def test_a_workstreams_info_button_opens_its_details_and_leaves_the_fold_alone(r
     p, b, page = _page(sync_api, html)
     try:
         assert page.locator("#side").is_hidden()
+        # Closed, the column takes no width: the board spans the row.
+        assert page.evaluate("getComputedStyle(document.getElementById('side')).display") == "none"
         page.click("[data-ws-info='two'] >> nth=0")
         assert page.locator("#side").is_visible()
         assert page.locator("rect.sbar").count() == 2
@@ -718,6 +720,47 @@ def test_opening_info_refits_a_preset_without_losing_the_place(real_cache):
         assert page.locator("#side").is_visible()
         assert page.locator("#zpresets button[aria-pressed='true']").inner_text() == "1d"
         assert abs(page.evaluate(left) - before) < 30 * 60e3
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_clustered_anchor_pills_never_overlap(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    # A ten-day session stretches the axis, so twelve PRs minutes apart bunch up:
+    # more than the levels allow.
+    long = {
+        "id": "a" * 36,
+        "kind": "claude",
+        "role": "canonical",
+        "started": "2026-07-01T00:00:00Z",
+        "last_seen": "2026-07-10T00:00:00Z",
+    }
+    show = _show("w", [long])
+    show["frontier"]["anchors"] = [
+        {
+            "ref": f"gh:o/r#{1100 + n}",
+            "scheme": "gh",
+            "value": f"o/r#{1100 + n}",
+            "status": "merged",
+            "liveness": {"merged_at": f"2026-07-01T09:{n:02d}:00Z"},
+        }
+        for n in range(12)
+    ]
+    html = timeline.render([show], datetime(2026, 7, 11, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        boxes = page.evaluate(
+            "[...document.querySelectorAll('rect.apill')].map(r => { const b = r.getBoundingClientRect();"
+            " return [b.left, b.right, b.top, b.bottom]; })"
+        )
+        assert 0 < len(boxes) < 12
+        for i, a in enumerate(boxes):
+            for c in boxes[i + 1 :]:
+                assert not (a[0] < c[1] and c[0] < a[1] and a[2] < c[3] and c[2] < a[3])
+        # Every anchor still links, pill or not.
+        assert page.locator("a[href*='/pull/']").count() == 12
         assert page.errors == []
     finally:
         b.close()

@@ -52,6 +52,8 @@ label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted)
 .boardrow { display: flex; gap: 12px; align-items: flex-start; }
 .boardrow .board { flex: 1 1 auto; min-width: 0; }
 #side { flex: 0 0 340px; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+/* display: flex above would otherwise override the hidden attribute. */
+#side[hidden] { display: none; }
 @media (max-width: 900px) { .boardrow { flex-wrap: wrap; } #side { flex-basis: 100%; position: static; max-height: none; } }
 .labels .row { padding: 4px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: flex; flex-direction: column; justify-content: center; border-bottom: 1px solid var(--grid); }
 .labels .row .t { font-weight: 600; font-family: var(--tk-mono); font-size: var(--tk-fs-sm); }
@@ -149,8 +151,13 @@ svg a:hover .apill { stroke-width: 2; }
 <script>
 const DATA = JSON.parse(document.getElementById('data').textContent);
 
-const AXIS_H = 28, WS_H = 30, WS_FOLDED_H = 46, GROUP_H = 20, ANCHOR_H = 60, SESSION_H = 46;
+const AXIS_H = 28, WS_H = 30, WS_FOLDED_H = 46, GROUP_H = 20, ANCHOR_H = 44, SESSION_H = 46;
 const PAD_PX = 24;
+// Anchor pills: height, the distance from one level to the next (a 3px gap), how
+// far the bottom pill's top sits above the row's bottom (clear of the PR dot), the
+// most levels a cluster may take (zooming in spreads a cluster out, so more of it
+// gets pills; four keeps a row near 100px), and the gap kept between pills on one level.
+const PILL_H = 16, PILL_STEP = 19, PILL_TOP = 36, PILL_LEVELS = 4, PILL_GAP = 4;
 const NOW = Date.parse(DATA.generated_at);
 // timeline.py names each session's project as claude-graph does, so the kit's name
 // hash gives a project the same color in both pages.
@@ -348,7 +355,15 @@ function render() {
       rows.push({ kind: 'ws', h: folded ? WS_FOLDED_H : WS_H, M, wi, folded });
       if (folded) return;
     }
-    if (M.repos.length) { rows.push({ kind: 'group', h: GROUP_H, text: 'Anchors' }); for (const r of M.repos) rows.push({ kind: 'repo', h: ANCHOR_H, repo: r, M }); }
+    if (M.repos.length) {
+      rows.push({ kind: 'group', h: GROUP_H, text: 'Anchors' });
+      for (const repo of M.repos) {
+        const list = M.anchors.filter((a) => a.repo === repo && !isNaN(a.t)).sort((a, b) => a.t - b.t);
+        const lay = pillLayout(list, X);
+        // Tall enough for every level a cluster needed, and never shorter than its label.
+        rows.push({ kind: 'repo', h: Math.max(ANCHOR_H, PILL_TOP + 4 + (lay.levels - 1) * PILL_STEP), repo, M, list, lay });
+      }
+    }
     rows.push({ kind: 'group', h: GROUP_H, text: 'Sessions' });
     for (const s of M.top) rows.push({ kind: 'session', h: SESSION_H, s, M, wi });
   });
@@ -384,23 +399,21 @@ function render() {
     }
     svg.push(`<line x1="0" x2="100%" y1="${r.y + r.h}" y2="${r.y + r.h}" stroke="var(--grid)"/>`);
     if (r.kind === 'repo') {
-      const list = M.anchors.filter((a) => a.repo === r.repo && !isNaN(a.t)).sort((a, b) => a.t - b.t);
+      const list = r.list;
       labels.push(`<div class="row" style="height:${r.h}px"><span class="t">${esc(r.repo)}</span><span class="d">${list.length} anchors</span></div>`);
-      // Stack labels on up to three levels so clustered PRs stay legible. Each label is
-      // a pill, so a PR link has something the size of a fingertip to click.
-      const levelEnd = [-1e9, -1e9, -1e9];
-      for (const a of list) {
-        const x = X(a.t), half = a.label.length * 3.4 + 7;
-        let lv = levelEnd.findIndex((end) => x - half >= end);
-        if (lv < 0) lv = levelEnd.indexOf(Math.min(...levelEnd));
-        levelEnd[lv] = x + half;
-        const ty = r.y + r.h - 18 - lv * 15;
+      // Each label is a pill, so a PR link has something the size of a fingertip to
+      // click; pillLayout stacked them so none overlaps.
+      for (const [i, a] of list.entries()) {
+        const { lv, half } = r.lay.at[i];
+        const x = X(a.t), top = r.y + r.h - PILL_TOP - lv * PILL_STEP, ty = top + 12;
         const color = { merged: 'var(--merged)', open: 'var(--open)', closed: 'var(--closed)' }[a.status] || 'var(--other)';
         const l = a.liveness || {};
         const tip = `${a.ref}\n${a.status}${l.head_ref ? ` · ${l.head_ref}` : ''}\n${l.merged_at ? 'merged' : 'updated'} ${fmtTime(a.t)}${(a.warnings || []).length ? '\n⚠ ' + a.warnings.join('\n⚠ ') : ''}`;
         const dot = TimelineKit.markSvg(TimelineKit.prMark({ cx: x, cy: r.y + r.h - 9, color, settled: a.status === 'merged' || a.status === 'closed' }));
-        const pill = `<rect class="apill" x="${x - half}" y="${ty - 10}" width="${half * 2}" height="14" rx="7" fill="color-mix(in srgb, ${color} 12%, var(--panel))" stroke="${color}"/>`;
-        const mark = `<g data-tip="${esc(tip)}">${dot}${pill}<text x="${x}" y="${ty}" text-anchor="middle" style="fill:${color};font-weight:600">${esc(a.label)}</text></g>`;
+        // Past the last level a label keeps its dot, a link like any other, and its tooltip.
+        const pill = lv < 0 ? '' : `<rect class="apill" x="${x - half}" y="${top}" width="${half * 2}" height="${PILL_H}" rx="${PILL_H / 2}" fill="color-mix(in srgb, ${color} 12%, var(--panel))" stroke="${color}"/>`
+          + `<text x="${x}" y="${ty}" text-anchor="middle" style="fill:${color};font-weight:600">${esc(a.label)}</text>`;
+        const mark = `<g data-tip="${esc(tip)}">${dot}${pill}</g>`;
         const pr = /^gh:([^#]+)#(\d+)$/.exec(a.ref);
         svg.push(pr ? `<a href="https://github.com/${esc(pr[1])}/pull/${pr[2]}" target="_blank" rel="noopener">${mark}</a>` : mark);
       }
@@ -490,6 +503,43 @@ function render() {
   $('side').innerHTML = info ? detailCards(info, true) : '';
   if (multi) summaries(Ms); else $('details').innerHTML = detailCards(Ms[0]);
   devPanel(Ms, sc);
+}
+
+// A label's drawn width, measured in the page's own font: a guess from its length
+// came out short for real labels, and pills overlapped.
+const labelWidth = (() => {
+  const cache = new Map();
+  let probe;
+  return (text) => {
+    if (cache.has(text)) return cache.get(text);
+    if (!probe) {
+      const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      host.setAttribute('style', 'position:absolute;width:0;height:0;visibility:hidden');
+      probe = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      probe.setAttribute('style', 'font-weight:600');
+      host.append(probe);
+      document.body.append(host);
+    }
+    probe.textContent = text;
+    const w = probe.getComputedTextLength() || text.length * 7;
+    cache.set(text, w);
+    return w;
+  };
+})();
+
+// Where each anchor's pill goes: the lowest level where it clears the pill before
+// it by PILL_GAP, a new level while there are fewer than PILL_LEVELS, else none
+// (lv -1). `at` is per anchor, in `list` order; `levels` is how many were used.
+function pillLayout(list, X) {
+  const ends = [], at = [];
+  for (const a of list) {
+    const x = X(a.t), half = labelWidth(a.label) / 2 + 7;
+    let lv = ends.findIndex((end) => x - half >= end + PILL_GAP);
+    if (lv < 0 && ends.length < PILL_LEVELS) lv = ends.push(-Infinity) - 1;
+    if (lv >= 0) ends[lv] = x + half;
+    at.push({ lv, half });
+  }
+  return { at, levels: Math.max(1, ends.length) };
 }
 
 // A folded workstream's header carries its sessions' bars: translucent, in each
