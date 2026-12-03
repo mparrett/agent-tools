@@ -4,6 +4,7 @@ import io
 import time
 from pathlib import Path
 
+import pytest
 from claude_graph import cli
 from claude_graph.graph import SessionRecord, build_session_graph
 from claude_graph.render import render_seed
@@ -191,3 +192,13 @@ def test_frontier_groups_by_project_by_default(monkeypatch):
     cli.main(["frontier", "today", "--no-color"])
     cli.main(["frontier", "today", "--by", "recent", "--no-color"])
     assert seen == ["project", "recent"]
+
+
+def test_help_lists_every_view(capsys):
+    # html once dispatched fine but was missing from --help, so nobody could find it.
+    with pytest.raises(SystemExit):
+        cli.main(["-h"])
+    out = capsys.readouterr().out
+    for view in cli.MODES:
+        assert f"\n  {view} " in out, view
+    assert "claude-graph html" in out

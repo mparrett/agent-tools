@@ -36,7 +36,19 @@ from .render import (
 )
 from .timeline import frontier
 
-MODES = ("timeline", "scan", "seed", "json", "html", "file", "frontier")
+# One entry per view, in the order --help lists them. MODES derives from this so a new
+# view can't be dispatched without also showing up in the help (html once didn't).
+VIEWS = {
+    "timeline": "sessions on a time axis (the default)",
+    "html": "write a self-contained HTML page of the timeline; --open to view it",
+    "scan": "groups of sessions joined by a shared PR, branch or file",
+    "seed": "the cluster around one session id/substring",
+    "frontier": "where each thread of work stands: one row per pane chain",
+    "file": "which sessions edited files matching a path substring",
+    "json": "the canonical JSON document the other views draw from",
+}
+MODES = tuple(VIEWS)
+_VIEW_W = max(map(len, VIEWS))
 
 _WINDOW_RE = re.compile(r"\d+d|today|\d{4}-\d{2}-\d{2}|.+\.\..+")
 
@@ -271,12 +283,20 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         prog="claude-graph",
         description="Discover and visualize how Claude Code sessions interconnect.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="views:\n"
+        + "".join(f"  {name:<{_VIEW_W}}  {desc}\n" for name, desc in VIEWS.items())
+        + "\nexamples:\n"
+        "  claude-graph                  timeline of the default window\n"
+        "  claude-graph html 3d --open   last 3 days as an HTML page, opened in a browser\n"
+        "  claude-graph seed 1a2b3c      the cluster around one session\n"
+        "  claude-graph file cli.py      sessions that edited a matching file\n",
     )
     p.add_argument(
         "target",
         nargs="*",
-        help="optionally a view (timeline·scan·seed·json), then a session id/substring "
-        "to seed on or a window (today, 7d, DATE)",
+        help="optionally a view (see below), then a session id/substring to seed on "
+        "or a window (today, 7d, DATE)",
     )
     p.add_argument("-p", "--project", help="only sessions whose project dir matches this substring")
     p.add_argument("-d", "--days", type=int, help="window size in days")
