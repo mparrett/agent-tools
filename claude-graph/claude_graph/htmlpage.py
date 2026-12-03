@@ -246,6 +246,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px)
 .quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daysep { color: var(--muted); font-size: var(--tk-fs-sm); font-weight: 600; padding: 12px 4px 4px; }
 #detail h2 { font-size: var(--tk-fs-lg); margin: 0 0 6px; font-family: var(--tk-mono); }
+#detail h2 .kind { font-family: var(--tk-sans, inherit); font-weight: 400; color: var(--muted); }
 #detail dl { display: grid; grid-template-columns: 84px 1fr; gap: 4px 8px; margin: 8px 0; font-size: var(--tk-fs); }
 #detail dt { color: var(--muted); }
 #detail dd { margin: 0; overflow-wrap: anywhere; }
@@ -1118,13 +1119,38 @@ function drawList() {
 }
 
 const detail = document.getElementById("detail");
+// claude-ls records PRs as "org/repo#123"; each links to its GitHub page, which
+// redirects to the issue when the number is one.
+function prHref(ref) {
+  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(ref);
+  return m ? `https://github.com/${m[1]}/pull/${m[2]}` : null;
+}
+function prLinks(refs) {
+  const span = el("span", {});
+  refs.forEach((ref, i) => {
+    if (i) span.append(document.createTextNode(", "));
+    const href = prHref(ref);
+    span.append(href ? el("a", {href, target: "_blank", rel: "noopener"}, ref) : document.createTextNode(ref));
+  });
+  return span;
+}
+
 function drawDetail() {
   detail.replaceChildren();
   if (!selected) { detail.append(el("div", {class: "meta"}, "Select a session in the chart or list.")); return; }
   const s = byId.get(selected);
-  detail.append(el("h2", {}, s.id));
+  // Labelled, so a bare id doesn't leave a reader guessing what it names.
+  const h = el("h2", {});
+  h.append(el("span", {class: "kind"}, "session"), document.createTextNode(" " + s.id));
+  detail.append(h);
   const dl = el("dl");
-  const add = (k, v) => { if (v) dl.append(el("dt", {}, k), el("dd", {}, v)); };
+  // `v` is text, or a node (links) to put in as it is.
+  const add = (k, v) => {
+    if (!v) return;
+    const dd = el("dd", {});
+    if (v instanceof Node) dd.append(v); else dd.textContent = v;
+    dl.append(el("dt", {}, k), dd);
+  };
   add("project", s.project);
   add("first", isNaN(s.startMs) ? null : fmtTime(s.startMs));
   add("last", isNaN(s.endMs) ? null : fmtTime(s.endMs));
@@ -1133,7 +1159,7 @@ function drawDetail() {
   // The packed lane, which the CLI and JSON report; aligned rows only reorder the page.
   add("lane", String(s.lane0 ?? s.lane));
   add("cleared from", s.origin ? short(s.origin) : null);
-  add("PRs", (s.prs || []).join(", "));
+  add("PRs", (s.prs || []).length ? prLinks(s.prs) : null);
   add("branches", (s.branches || []).join(", "));
   add("repos", (s.repos || []).join(", "));
   add("files", s.files && s.files.length ? s.files.length + " edited" : null);

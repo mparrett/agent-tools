@@ -47,11 +47,19 @@ label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted)
 .chip.live { color: var(--live); border-color: var(--live); }
 .board { display: grid; grid-template-columns: minmax(150px, 260px) 1fr; background: var(--panel); border: 1px solid var(--faint); border-radius: var(--tk-radius); overflow: hidden; }
 .labels { border-right: 1px solid var(--faint); }
+/* A workstream's info opens in a column beside the board, as claude-graph's frontier
+   sits beside its chart; it stays in view while the page scrolls. */
+.boardrow { display: flex; gap: 12px; align-items: flex-start; }
+.boardrow .board { flex: 1 1 auto; min-width: 0; }
+#side { flex: 0 0 340px; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 900px) { .boardrow { flex-wrap: wrap; } #side { flex-basis: 100%; position: static; max-height: none; } }
 .labels .row { padding: 4px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: flex; flex-direction: column; justify-content: center; border-bottom: 1px solid var(--grid); }
 .labels .row .t { font-weight: 600; font-family: var(--tk-mono); font-size: var(--tk-fs-sm); }
 .labels .row .d { color: var(--muted); font-size: var(--tk-fs-xs); overflow: hidden; text-overflow: ellipsis; }
 .labels .group { font-size: var(--tk-fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--bg); padding: 0 10px; display: flex; align-items: center; border-bottom: 1px solid var(--grid); }
-.scroll { overflow-x: auto; overflow-y: hidden; }
+.scroll { overflow-x: auto; overflow-y: hidden; cursor: grab; }
+.scroll svg { user-select: none; -webkit-user-select: none; }
+.board.panning, .board.panning * { cursor: grabbing; }
 svg text { fill: var(--muted); font-size: var(--tk-fs-xs); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0; color: var(--muted); font-size: var(--tk-fs-sm); }
 .details { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
@@ -123,12 +131,14 @@ svg a:hover .apill { stroke-width: 2; }
     <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="28">
     <span id="axis-controls" style="display: contents"></span>
     <span class="tk-control"><span class="tk-control-label">tool calls:</span><span id="tools"></span></span>
-    <span class="tk-control zoomctl"><span class="tk-control-label">zoom:</span><span class="seg-toggle">
-      <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to width">fit</button>
+    <span class="tk-control zoomctl"><span class="tk-control-label">zoom:</span><span class="seg-toggle" id="zpresets">
+      <button data-days="1" title="fit the last day of the axis to the view">1d</button><button data-days="3" title="fit the last 3 days of the axis to the view">3d</button><button data-days="7" title="fit the last 7 days of the axis to the view">7d</button>
+    </span><span class="seg-toggle" id="zbtns">
+      <button id="zout" title="zoom the time axis out (or ⌘/Ctrl + scroll, or pinch)">−</button><button id="zin" title="zoom the time axis in (or ⌘/Ctrl + scroll, or pinch)">+</button><button id="zfit" title="fit the whole axis to the view">fit</button>
     </span></span>
   </div>
   <div class="projects" id="projects"></div>
-  <div class="board" id="board"></div>
+  <div class="boardrow"><div class="board" id="board"></div><aside id="side" hidden></aside></div>
   <div class="legend" id="legend"></div>
   <div class="details" id="details"></div>
   <div id="dev" hidden></div>
@@ -185,7 +195,9 @@ function matches(s, e) {
 // an unchecked box carries over until the kit's idle setting is chosen.
 try { if (localStorage.getItem('timeline-kit-idle') == null && store.compress === false) axisSet.idle = 'show'; } catch {}
 // `info` is the keyOf a workstream whose details are open, with several shown.
-const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1, info: null, dev: store.dev ?? false };
+// `preset` is the zoom preset's days while the view still spans it, else 0; `anchor`
+// is the moment a zoom keeps under a point of the view.
+const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1, info: null, dev: store.dev ?? false, preset: 0, anchor: null };
 const nameOf = (i) => DATA.workstreams[i].frontier.workstream.name || DATA.workstreams[i].frontier.workstream.id;
 // What `collapsed` holds: the same name-or-id the picker shows, since a workstream can lack a name.
 const keyOf = (M) => M.F.workstream.name || M.F.workstream.id;
@@ -285,7 +297,8 @@ function scaleFor(Ms) {
   const avail = (scrollEl?.clientWidth || $('board').clientWidth - 260) - 2 * PAD_PX - 60;
   const fit = TimelineKit.fitPxPerHour({ t0: lo, t1, gaps, room: avail, min: 4, max: Infinity });
   const sc = TimelineKit.scale({ t0: lo, t1, gaps, pxPerHour: fit * state.zoom, left: PAD_PX });
-  return { ...sc, width: sc.x(t1) + PAD_PX + 60 };
+  // `fit` and `room` let a zoom preset turn the scale it wants into a state.zoom.
+  return { ...sc, width: sc.x(t1) + PAD_PX + 60, fit, room: avail };
 }
 
 function render() {
@@ -314,6 +327,10 @@ function render() {
 
   // A collapsed workstream still draws its activity, on its header row, so it
   // stays in the scale.
+  // The info column takes width from the board, so it opens before the scale is fitted.
+  const info = multi && Ms.find((M) => keyOf(M) === state.info);
+  if (!info) state.info = null;
+  $('side').hidden = !info;
   const sc = scaleFor(Ms);
   state.sc = sc;
   // Marks that are not activity (a claim still open when the page was written) can
@@ -460,13 +477,18 @@ function render() {
   // Header titles ride along with horizontal scroll so they stay readable.
   const pin = () => { for (const t of sc2.querySelectorAll('.wstitle')) t.setAttribute('x', sc2.scrollLeft + 8); };
   sc2.addEventListener('scroll', pin, { passive: true });
-  if (left != null && state.keepScroll) sc2.scrollLeft = left; else sc2.scrollLeft = sc2.scrollWidth;
+  // A zoom names the moment to keep under a point of the view; otherwise keep the
+  // scroll, or land on the newest activity.
+  if (state.anchor) sc2.scrollLeft = sc.x(Math.min(state.anchor.ms, sc.t1)) - state.anchor.at;
+  else if (left != null && state.keepScroll) sc2.scrollLeft = left;
+  else sc2.scrollLeft = sc2.scrollWidth;
+  state.anchor = null;
   state.keepScroll = false;
+  paintPresets();
   pin();
 
-  const info = multi && Ms.find((M) => keyOf(M) === state.info);
-  if (!info) state.info = null;
-  if (info) details(info, true); else if (multi) summaries(Ms); else details(Ms[0]);
+  $('side').innerHTML = info ? detailCards(info, true) : '';
+  if (multi) summaries(Ms); else $('details').innerHTML = detailCards(Ms[0]);
   devPanel(Ms, sc);
 }
 
@@ -549,7 +571,7 @@ function aboutCard(M, closable) {
     + `</div>`;
 }
 
-function details(M, closable = false) {
+function detailCards(M, closable = false) {
   const F = M.F, cards = [aboutCard(M, closable)];
   const rec = F.recommendation;
   if (rec) cards.push(`<div class="card"><h2>Recommendation</h2><p style="margin:0 0 6px"><b>${esc(rec.action)}</b> <code>${esc((rec.session_id || '').slice(0, 8))}</code></p>${list((rec.why || []).map(esc))}</div>`);
@@ -559,7 +581,7 @@ function details(M, closable = false) {
   if (untimed.length) cards.push(`<div class="card"><h2>Anchors without a time</h2>${list(untimed.map((a) => `<code>${esc(a.ref)}</code> · ${esc(a.status)}`))}</div>`);
   if ((F.tasks || []).length) cards.push(`<div class="card"><h2>Tasks</h2>${list(F.tasks.map((t) => esc(typeof t === 'string' ? t : JSON.stringify(t))))}</div>`);
   if ((F.warnings || []).length) cards.push(`<div class="card"><h2>Warnings</h2>${list(F.warnings.map(esc))}</div>`);
-  $('details').innerHTML = cards.join('');
+  return cards.join('');
 }
 
 // For whoever maintains the page: where its data came from (filled in by the CLI
@@ -605,6 +627,129 @@ function devPanel(Ms, sc) {
     + `<div class="card"><h2>Stats for nerds (shown of in page)</h2><dl>${stats}</dl></div></div>`;
 }
 
+// ------------------------------------------------------------- zoom and pan
+// As on claude-graph's page: zoom keeps one moment fixed on screen, the view's
+// centre for the buttons and the point under the cursor for scroll and pinch. `at`
+// is that point's x in the scrolling view. render() rebuilds the board, so the
+// listeners sit on #board, which stays.
+// Bumped by every zoom, so a drag in progress re-anchors instead of jumping.
+let zoomGen = 0;
+function zoom(f, at) {
+  const el = document.querySelector('.scroll'), sc = state.sc;
+  if (!el || !sc) return;
+  if (at === undefined) at = el.clientWidth / 2;
+  // A short timeline's fit can already exceed 400 px/h, so the cap never sits below
+  // the fit: a zoom in must not come out smaller.
+  const pph = Math.max(1, Math.min(Math.max(400, sc.fit * 8), sc.pxPerHour * f));
+  state.zoom = pph / sc.fit;
+  state.preset = 0;
+  state.anchor = { ms: sc.msAt(el.scrollLeft + at), at };
+  zoomGen++;
+  render();
+}
+// A preset fits the last N days before the axis end into the view and scrolls
+// there. Collapsed gaps inside that span are left out of the fit, as they are on
+// screen, so "3d" under idle: collapse shows three days of wall time.
+// `keepMs`, when given, is a moment to keep at the view's left edge instead of
+// landing on the axis end: a refit for a new width shouldn't lose the user's place.
+function zoomToDays(days, keepMs) {
+  const sc = state.sc;
+  if (!sc) return;
+  const start = Math.max(sc.t0, sc.t1 - days * 864e5);
+  // Clip rather than filter: a gap that straddles `start` still squeezes its in-window part.
+  const gaps = sc.gaps.filter(([a, b]) => b > start && a < sc.t1).map(([a, b]) => [Math.max(a, start), Math.min(b, sc.t1)]);
+  const pph = TimelineKit.fitPxPerHour({ t0: start, t1: sc.t1, gaps, room: sc.room, min: 1, max: Math.max(400, sc.fit) });
+  state.zoom = pph / sc.fit;
+  if (keepMs !== undefined) state.anchor = { ms: keepMs, at: PAD_PX };
+  zoomGen++;
+  render();
+  state.preset = days;
+  paintPresets();
+}
+function paintPresets() {
+  for (const b of document.querySelectorAll('#zpresets button')) b.setAttribute('aria-pressed', String(+b.dataset.days === state.preset));
+}
+// ⌘/Ctrl + wheel, and trackpad pinch (which Chrome and Firefox deliver as a wheel
+// event with ctrlKey set). A plain wheel still scrolls: taking it would trap the
+// page's own scrolling whenever the pointer crossed the chart. Deltas are batched
+// per frame so a fast flick redraws once.
+function zoomGestures() {
+  const board = $('board');
+  const atOf = (ev) => ev.clientX - document.querySelector('.scroll').getBoundingClientRect().left;
+  let pending = 0, at = 0, queued = false;
+  board.addEventListener('wheel', (ev) => {
+    if ((!ev.ctrlKey && !ev.metaKey) || !ev.target.closest('.scroll')) return;
+    ev.preventDefault();
+    pending += ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? board.clientHeight : 1);
+    at = atOf(ev);
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const f = Math.exp(-Math.max(-300, Math.min(300, pending)) * 0.005);
+      pending = 0;
+      zoom(f, at);
+    });
+  }, { passive: false });
+  // Safari reports a pinch as gesture events with a running scale instead.
+  let lastScale = 1;
+  board.addEventListener('gesturestart', (ev) => { ev.preventDefault(); lastScale = 1; });
+  board.addEventListener('gesturechange', (ev) => {
+    ev.preventDefault();
+    zoom(ev.scale / lastScale, atOf(ev));
+    lastScale = ev.scale;
+  });
+}
+// Drag to pan: a mouse drag on the chart scrolls it sideways and the page up and
+// down. A press that moves less than a few pixels stays a click, so bars, anchors and
+// links keep working; touch keeps the browser's own panning.
+function dragToPan() {
+  const board = $('board');
+  let drag = null;
+  const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
+  board.addEventListener('pointerdown', (ev) => {
+    const el = ev.target.closest('.scroll');
+    if (!el || ev.pointerType !== 'mouse' || ev.button !== 0) return;
+    // A press below the content is on the element's own scrollbar, which scrolls itself.
+    if (ev.clientY >= el.getBoundingClientRect().top + el.clientHeight) return;
+    drag = { x: ev.clientX, y: ev.clientY, left: el.scrollLeft, top: window.scrollY, id: ev.pointerId, moved: false, gen: zoomGen };
+  });
+  board.addEventListener('pointermove', (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    // Released somewhere this element never heard about: the drag is over.
+    if ((ev.buttons & 1) === 0) { end(); return; }
+    const el = document.querySelector('.scroll');
+    // A zoom mid-drag rebuilt the view: carry on from here rather than jump back.
+    if (drag.gen !== zoomGen) Object.assign(drag, { x: ev.clientX, y: ev.clientY, left: el.scrollLeft, top: window.scrollY, gen: zoomGen });
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      board.setPointerCapture(ev.pointerId);
+      board.classList.add('panning');
+      $('tip').style.display = 'none';
+      // Panned off the last N days, the view no longer spans the preset.
+      state.preset = 0;
+      paintPresets();
+    }
+    el.scrollLeft = drag.left - dx;
+    window.scrollTo(window.scrollX, drag.top - dy);
+  });
+  function end() {
+    if (drag && drag.moved) {
+      board.classList.remove('panning');
+      // The click that ends a drag isn't a copy or a fold. Not every browser fires one
+      // after a captured drag, so the guard lapses on the next tick either way.
+      board.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => board.removeEventListener('click', swallow, { capture: true }), 0);
+    }
+    drag = null;
+  }
+  // On window, not the board: before capture starts, the release can land anywhere.
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+}
+
 function legend() {
   // Each sample is the mark itself, drawn by the kit at legend size.
   const K = TimelineKit, m = (x) => K.markSvg(x);
@@ -648,6 +793,7 @@ function selFromHash() {
 function select(sel) {
   state.sel = sel.length ? [...new Set(sel)].sort((a, b) => a - b) : [state.sel[0]];
   state.zoom = 1;
+  state.preset = 0;
   const hash = state.sel.length === DATA.workstreams.length && DATA.workstreams.length > 1 ? '*' : state.sel.map(nameOf).join(',');
   if (hashText() !== hash) history.replaceState(null, '', `#${encodeURIComponent(hash).replace(/%2C/g, ',')}`);
   for (const box of $('menu').querySelectorAll('input[data-i]')) box.checked = state.sel.includes(+box.dataset.i);
@@ -686,8 +832,13 @@ function init() {
       const n = inf.dataset.wsInfo;
       state.info = state.info === n ? null : n;
       state.keepScroll = true;
+      // The column changes the board's width, so a preset is fitted again for it,
+      // keeping the moment at the view's left edge where it was.
+      const preset = state.preset, el = document.querySelector('.scroll');
+      const leftMs = el && state.sc ? state.sc.msAt(el.scrollLeft + PAD_PX) : undefined;
       render();
-      if (state.info) $('details').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (preset) zoomToDays(preset, leftMs);
+      if (state.info) $('side').scrollTop = 0;
       return;
     }
     const ws = ev.target.closest('[data-ws]');
@@ -706,17 +857,22 @@ function init() {
   state.sel = selFromHash();
   for (const box of menu.querySelectorAll('input[data-i]')) box.checked = state.sel.includes(+box.dataset.i);
   window.onhashchange = () => select(selFromHash());
-  TimelineKit.axisControls($('axis-controls'), axisSet, () => render());
+  // New gaps or ends: the view no longer spans a preset.
+  TimelineKit.axisControls($('axis-controls'), axisSet, () => { state.preset = 0; render(); });
   TimelineKit.markControls($('axis-controls'), axisSet, () => { state.keepScroll = true; render(); legend(); });
   TimelineKit.segToggle($('tools'), [['on', 'on', 'a dot at each recent tool call'], ['off', 'off', 'hide tool calls']], state.tools ? 'on' : 'off',
     (v) => { state.tools = store.tools = v === 'on'; save(); state.keepScroll = true; render(); });
-  $('zin').onclick = () => { state.zoom *= 1.6; state.keepScroll = true; render(); };
-  $('zout').onclick = () => { state.zoom = Math.max(0.1, state.zoom / 1.6); state.keepScroll = true; render(); };
-  $('zfit').onclick = () => { state.zoom = 1; render(); };
+  $('zin').onclick = () => zoom(1.5);
+  $('zout').onclick = () => zoom(1 / 1.5);
+  $('zfit').onclick = () => { state.zoom = 1; state.preset = 0; render(); };
+  for (const b of document.querySelectorAll('#zpresets button')) b.onclick = () => zoomToDays(+b.dataset.days);
+  zoomGestures();
+  dragToPan();
   $('q').addEventListener('input', () => { state.keepScroll = true; render(); });
   TimelineKit.themeControl($('theme-host'), axisSet);
   $('devbtn').onclick = () => { state.dev = store.dev = !state.dev; save(); state.keepScroll = true; render(); };
-  let rz; window.onresize = () => { clearTimeout(rz); rz = setTimeout(render, 150); };
+  // The fit was for the old width, so a resize leaves the view no longer spanning a preset.
+  let rz; window.onresize = () => { state.preset = 0; clearTimeout(rz); rz = setTimeout(render, 150); };
 
   const tip = $('tip');
   document.addEventListener('click', (ev) => {

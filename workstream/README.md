@@ -48,8 +48,10 @@ PR, prompt text) and the project chips fade sessions that don't match, and the t
 toggle is shared with claude-graph's page. Any set of the embedded workstreams can be shown together on one
 time axis, each under a header that folds it to one row of its sessions' bars, drawn
 translucent so overlap shows darker; the header's `info` button opens the workstream's
-details, and the URL hash names the set (`#a,b`, or `#*` for all). The `dev` button
-shows the weft store and log the page was read from, and counts of what it holds. It embeds each workstream's `show --json`, so it is
+details in a column beside the timeline, and the URL hash names the set (`#a,b`, or `#*` for all). The `dev` button
+shows the weft store and log the page was read from, and counts of what it holds. ⌘/Ctrl + scroll or a
+pinch zooms about the cursor, a mouse drag pans, and `1d`/`3d`/`7d` fit the last days
+to the view. It embeds each workstream's `show --json`, so it is
 a snapshot: rerun it to refresh.
 
 ## Setup
