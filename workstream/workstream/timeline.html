@@ -84,7 +84,15 @@ svg a { cursor: pointer; }
 /* The cell above the labels holds the fold-all buttons when several workstreams show. */
 .labels .lhead { display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--grid); }
 .labels .lhead button { font-size: var(--tk-fs-xs); padding: 1px 6px; color: var(--muted); }
-.labels .ws.info { background: color-mix(in srgb, var(--canonical) 10%, var(--panel)); }
+/* The tint is the workstream's own colour now, so the open-info mark is an inset ring. */
+.labels .ws.info::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--canonical) 55%, transparent); }
+/* A workstream's colours: the stripe shows its projects' shares, the swatch its main one. */
+.labels .ws { position: relative; }
+.wsstripe { position: absolute; left: 0; top: 0; bottom: 0; width: 5px; display: flex; flex-direction: column; }
+.wsstripe i, .sharebar i { display: block; }
+.wssw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex: none; vertical-align: -1px; }
+.sharebar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin: 2px 0 8px; }
 .labels .ws .wsinfo { margin-left: auto; font-size: var(--tk-fs-xs); padding: 0 6px; color: var(--muted); }
 .labels .ws .wsinfo[aria-pressed="true"] { color: var(--ink); border-color: var(--canonical); }
 /* A folded workstream's sessions, drawn translucent on its header so overlap stacks darker. */
@@ -211,6 +219,28 @@ const keyOf = (M) => M.F.workstream.name || M.F.workstream.id;
 const models = new Map();
 const modelOf = (i) => models.get(i) || models.set(i, model(DATA.workstreams[i])).get(i);
 
+// A workstream's colours, from its top-level sessions' projects: each project's share
+// of their active hours, largest first (ties by name, so the order is stable), and the
+// main project, whose colour stands in wherever one colour is needed. A session with
+// no known project counts in the shares but is main only when nothing else is. Each
+// session counts as at least a minute, so one with no usable span still shows.
+function colorsOf(top) {
+  const hours = new Map();
+  for (const s of top) {
+    const t0 = ts(s.started), t1 = s.live ? NOW : ts(s.last_seen);
+    const h = Math.max(60e3, isNaN(t0) || isNaN(t1) ? 0 : t1 - t0);
+    hours.set(projectOf(s), (hours.get(projectOf(s)) || 0) + h);
+  }
+  const total = [...hours.values()].reduce((a, b) => a + b, 0);
+  const shares = [...hours].map(([p, h]) => ({ p, f: total ? h / total : 1 / hours.size, c: PROJECT_COLOR.get(p) }))
+    .sort((a, b) => b.f - a.f || a.p.localeCompare(b.p));
+  const main = shares.find((x) => x.p !== '?') || shares[0] || { p: '?', f: 1, c: TimelineKit.NO_PROJECT };
+  return { shares, main };
+}
+const pct = (f) => `${Math.round(f * 100)}%`;
+const sharesTip = (C) => C.shares.map((x) => `${x.p} ${pct(x.f)}`).join(' · ');
+const swatch = (C) => `<span class="wssw" style="background:${C.main.c}" title="mostly ${esc(C.main.p)}"></span>`;
+
 function model(show) {
   const F = show.frontier;
   const sessions = F.sessions || [];
@@ -264,7 +294,7 @@ function model(show) {
 
   const messages = (F.messages || []).map((m) => ({ ...m, t: ts(m.at), fromRow: rowOf(m.from), toRow: m.to ? rowOf(m.to) : null }));
 
-  return { F, top, subs, extra, anchors, repos, messages, byId };
+  return { F, top, subs, extra, anchors, repos, messages, byId, colors: colorsOf(top) };
 }
 
 // What the axis spans and where activity was, across every model drawn, so lanes
@@ -383,11 +413,13 @@ function render() {
     const M = r.M;
     if (r.kind === 'ws') {
       const W = M.F.workstream, closed = r.folded, live = liveOf(M), key = keyOf(M), open = state.info === key;
-      labels.push(`<div class="ws${open ? ' info' : ''}" style="height:${r.h}px" data-ws="${esc(key)}" data-tip="${esc(`${W.title}\n${W.name} · ${W.state}\n${closed ? 'click to expand' : 'click to collapse'}`)}">`
+      const C = M.colors, tint = `color-mix(in oklab, ${C.main.c} 10%, var(--panel))`;
+      labels.push(`<div class="ws${open ? ' info' : ''}" style="height:${r.h}px;background:${tint}" data-ws="${esc(key)}" data-tip="${esc(`${W.title}\n${W.name} · ${W.state}\nprojects: ${sharesTip(C)}\n${closed ? 'click to expand' : 'click to collapse'}`)}">`
+        + `<span class="wsstripe">${C.shares.map((x) => `<i style="flex:${x.f};background:${x.c}"></i>`).join('')}</span>`
         + `<span class="caret">${closed ? '▸' : '▾'}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(W.name)}</span>`
         + `<span class="chip${live ? ' live' : ''}">${live ? `${live} live` : `${sessionsOf(M)}`}</span>`
-        + `<button class="wsinfo" data-ws-info="${esc(key)}" aria-pressed="${open}" title="${open ? 'close this workstream\'s details' : 'show this workstream\'s details below the timeline'}">info</button></div>`);
-      svg.push(`<rect x="0" y="${r.y}" width="100%" height="${r.h}" fill="var(--panel)"/><line x1="0" x2="100%" y1="${r.y}" y2="${r.y}" stroke="var(--faint)"/><line x1="0" x2="100%" y1="${r.y + r.h}" y2="${r.y + r.h}" stroke="var(--faint)"/>`);
+        + `<button class="wsinfo" data-ws-info="${esc(key)}" aria-pressed="${open}" title="${open ? 'close this workstream\'s details' : 'show this workstream\'s details beside the timeline'}">info</button></div>`);
+      svg.push(`<rect x="0" y="${r.y}" width="100%" height="${r.h}" fill="${tint}"/><line x1="0" x2="100%" y1="${r.y}" y2="${r.y}" stroke="var(--faint)"/><line x1="0" x2="100%" y1="${r.y + r.h}" y2="${r.y + r.h}" stroke="var(--faint)"/>`);
       svg.push(`<text class="wstitle" x="8" y="${r.y + 19}" style="fill:var(--ink);font-size:var(--tk-fs-sm)">${esc(short(W.title, 120))}</text>`);
       if (closed) svg.push(foldStrip(M, r, X));
       continue;
@@ -592,7 +624,7 @@ function summaries(Ms) {
       `${(F.loose_ends || []).length} loose ends · ${(F.closure_blockers || []).length} closure blockers`,
       `${M.anchors.length} anchors · ${(F.tasks || []).length} tasks`,
     ].filter(Boolean);
-    return `<div class="card"><h2>${esc(W.name)}</h2><p style="margin:0 0 6px">${esc(W.title)}</p>${list(facts)}`
+    return `<div class="card"><h2>${swatch(M.colors)} ${esc(W.name)}</h2><p style="margin:0 0 6px">${esc(W.title)}</p>${list(facts)}`
       + `<button data-only="${esc(W.name)}" style="margin-top:6px">show only this</button> <button data-ws-info="${esc(keyOf(M))}" style="margin-top:6px">details</button></div>`;
   }).join('');
 }
@@ -602,7 +634,6 @@ function summaries(Ms) {
 function aboutCard(M, closable) {
   const F = M.F, W = F.workstream, top = M.top;
   const live = top.filter((s) => s.live).length, subs = (F.sessions || []).length - top.length;
-  const projects = [...new Set(top.map(projectOf))].sort();
   const t0 = Math.min(...top.map((s) => ts(s.started)).filter((t) => !isNaN(t)));
   const t1 = Math.max(...top.map((s) => (s.live ? NOW : ts(s.last_seen))).filter((t) => !isNaN(t)));
   const byStatus = new Map();
@@ -611,14 +642,15 @@ function aboutCard(M, closable) {
   const dot = (p) => `<span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${PROJECT_COLOR.get(p)};margin-right:4px"></span>`;
   return `<div class="card" style="grid-column: 1 / -1">`
     + (closable ? `<button class="close" data-ws-info="${esc(keyOf(M))}">close</button>` : '')
-    + `<h2>Workstream</h2><p style="margin:0 0 8px"><b>${esc(W.title)}</b></p><dl>`
+    + `<h2>Workstream</h2><p style="margin:0 0 6px">${swatch(M.colors)} <b>${esc(W.title)}</b></p>`
+    + `<div class="sharebar" title="${esc(sharesTip(M.colors))}">${M.colors.shares.map((x) => `<i style="flex:${x.f};background:${x.c}" title="${esc(`${x.p} ${pct(x.f)}`)}"></i>`).join('')}</div><dl>`
     + row('name', `<code>${esc(W.name || '—')}</code>`)
     + row('id', W.id ? `<code>${esc(W.id)}</code>` : '')
     + row('state', esc(W.state) + (W.closed_note ? ` · ${esc(W.closed_note)}` : ''))
     + row('as of', esc(F.as_of || ''))
     + row('sessions', `${top.length}${live ? ` · <span class="chip live">${live} live</span>` : ''}${subs ? ` · ${subs} subagents` : ''}`)
     + row('active', isFinite(t0) ? `${esc(fmtTime(t0))} → ${esc(fmtTime(t1))}` : '')
-    + row('projects', projects.map((p) => `${dot(p)}${esc(p)}`).join(' · '))
+    + row('projects', M.colors.shares.map((x) => `${dot(x.p)}${esc(x.p)} <span style="color:var(--muted)">${pct(x.f)}</span>`).join(' · '))
     + row('anchors', M.anchors.length ? [...byStatus].map(([k, n]) => `${n} ${esc(k)}`).join(' · ') : 'none')
     + row('messages', String(M.messages.length))
     + `</dl>`
@@ -861,7 +893,10 @@ function init() {
     + DATA.workstreams.map((w, i) => {
       const n = (w.frontier.sessions || []).filter((s) => s.kind !== 'subagent').length;
       const live = (w.frontier.sessions || []).filter((s) => s.kind !== 'subagent' && s.live).length;
-      return `<label><input type="checkbox" data-i="${i}"><span>${esc(nameOf(i))}</span>`
+      // From the sessions alone, not modelOf: the picker lists every workstream, and one
+      // with data the full model can't take should still list.
+      const colors = colorsOf((w.frontier.sessions || []).filter((s) => s.kind !== 'subagent'));
+      return `<label><input type="checkbox" data-i="${i}">${swatch(colors)}<span>${esc(nameOf(i))}</span>`
         + `<span class="n">${n} session${n === 1 ? '' : 's'}${live ? ` · ${live} live` : ''}</span>`
         + `<button class="only" data-only-i="${i}" title="show only this one">only</button></label>`;
     }).join('');

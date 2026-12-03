@@ -46,7 +46,8 @@ else the repo its working directory is in), the same color claude-graph's page g
 a canonical session is solid and any other one outlined. The filter box (id, project,
 PR, prompt text) and the project chips fade sessions that don't match, and the theme
 toggle is shared with claude-graph's page. Any set of the embedded workstreams can be shown together on one
-time axis, each under a header that folds it to one row of its sessions' bars, drawn
+time axis, each under a header coloured by its sessions' projects (a stripe split by
+each one's share of active hours, and a tint in the main one's colour) that folds it to one row of its sessions' bars, drawn
 translucent so overlap shows darker; the header's `info` button opens the workstream's
 details in a column beside the timeline, and the URL hash names the set (`#a,b`, or `#*` for all). The `dev` button
 shows the weft store and log the page was read from, and counts of what it holds. ⌘/Ctrl + scroll or a
