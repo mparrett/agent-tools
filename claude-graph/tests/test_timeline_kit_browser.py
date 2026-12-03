@@ -502,3 +502,16 @@ def test_the_activity_control_keeps_a_choice_saved_under_its_old_names(browser):
     assert page.evaluate("localStorage.getItem('claude-graph-wakes')") == "plain"
     assert page.errors == []
     page.close()
+
+
+def test_the_detail_names_a_session_as_one_and_links_its_prs(browser):
+    page = _open(browser, render_html(_doc()))
+    try:
+        page.evaluate("select('aaaa1111')")
+        assert page.locator("#detail h2").inner_text().split() == ["session", "aaaa1111"]
+        link = page.locator("#detail dd a", has_text="o/r#1")
+        assert link.get_attribute("href") == "https://github.com/o/r/pull/1"
+        assert link.get_attribute("target") == "_blank"
+        assert page.errors == []
+    finally:
+        page.close()
