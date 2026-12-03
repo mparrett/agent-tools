@@ -767,3 +767,42 @@ def test_clustered_anchor_pills_never_overlap(real_cache):
     finally:
         b.close()
         p.stop()
+
+
+def test_a_workstream_wears_its_projects_shares_and_its_main_colour(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+
+    def sess(c, proj, start, end):
+        return {
+            "id": c * 36,
+            "kind": "claude",
+            "role": "canonical",
+            "repos": [f"/x/{proj}"],
+            "started": f"2026-07-01T{start}:00:00Z",
+            "last_seen": f"2026-07-01T{end}:00:00Z",
+        }
+
+    # alpha has three hours to beta's one: alpha is the main colour, 75% of the stripe.
+    shows = [
+        _show("mixed", [sess("a", "alpha", "09", "12"), sess("b", "beta", "12", "13")]),
+        _show("plain", [sess("c", "beta", "09", "10")]),
+    ]
+    html = timeline.render(shows, datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
+    p, b, page = _page(sync_api, html)
+    try:
+        colors = page.evaluate("Object.fromEntries(PROJECT_COLOR)")
+        stripe = page.locator(".labels .ws[data-ws='mixed'] .wsstripe i")
+        assert stripe.count() == 2
+        assert [stripe.nth(i).evaluate("e => e.style.flexGrow") for i in range(2)] == [
+            "0.75",
+            "0.25",
+        ]
+        main = page.evaluate("modelOf(0).colors.main")
+        assert main["p"] == "alpha" and main["c"] == colors["alpha"]
+        assert page.locator(".labels .ws[data-ws='plain'] .wsstripe i").count() == 1
+        # The picker shows each workstream's main colour.
+        assert page.locator("#menu .wssw").count() == 2
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
