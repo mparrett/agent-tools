@@ -42,6 +42,7 @@ button, input, select { font: inherit; }
 :focus-visible { outline: 2px solid var(--tk-accent); outline-offset: 1px; }
 .tk-grid { stroke: var(--tk-grid); stroke-width: 1; }
 .tk-grid.tk-day { stroke: var(--tk-rule); }
+.tk-weekend { fill: var(--tk-fg); opacity: .05; pointer-events: none; }
 .tk-gap rect { fill: url(#tk-gaphatch); stroke: var(--tk-rule); }
 .tk-gap text { fill: var(--tk-muted); font-size: var(--tk-fs-xs); text-anchor: middle; }
 .tk-gaphatch line { stroke: var(--tk-rule); stroke-width: 2; }

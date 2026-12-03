@@ -140,6 +140,7 @@ def test_settings_default_then_persist_and_ignore_junk(kit):
         "ends": "last",
         "prompts": "on",
         "theme": "auto",
+        "weekends": "show",
     }
     kit.evaluate(
         "() => { TimelineKit.saveSetting('threshold', '90m'); localStorage.setItem('timeline-kit-ends', 'sideways'); }"
@@ -150,7 +151,43 @@ def test_settings_default_then_persist_and_ignore_junk(kit):
         "ends": "last",
         "prompts": "on",
         "theme": "auto",
+        "weekends": "show",
     }
+
+
+def test_weekends_shade_saturday_and_sunday_only(kit):
+    # Friday 2026-07-03 00:00 local to Tuesday 00:00: one band per weekend day, a day wide.
+    bands = kit.evaluate("""() => {
+      const t0 = new Date(2026, 6, 3).getTime(), t1 = new Date(2026, 6, 7).getTime();
+      const sc = TimelineKit.scale({t0, t1, pxPerHour: 1});
+      const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      host.innerHTML = TimelineKit.weekendSvg(sc, {top: 0, height: 10});
+      return [...host.querySelectorAll('.tk-weekend')].map(r => [+r.getAttribute('x'), +r.getAttribute('width')]);
+    }""")
+    assert bands == [[24, 24], [48, 24]]
+
+
+def test_project_chips_light_every_chip_until_one_is_picked(kit):
+    pressed = kit.evaluate("""() => {
+      const host = document.createElement('div'), chosen = new Set(), seen = [];
+      document.body.append(host);
+      const colors = TimelineKit.projectColors(['a', 'b']);
+      TimelineKit.projectChips(host, ['a', 'b'], colors, chosen, () => {});
+      const state = () => [...host.querySelectorAll('button')].map(b => b.getAttribute('aria-pressed'));
+      seen.push(state());
+      host.querySelector('[data-p=a]').click(); seen.push(state(), [...chosen]);
+      host.querySelector('[data-p=b]').click(); seen.push(state(), [...chosen]);
+      return seen;
+    }""")
+    # Nothing chosen: "all" and every chip lit. A click narrows to that project; choosing
+    # every project is the same as choosing none.
+    assert pressed == [
+        ["true", "true", "true"],
+        ["false", "true", "false"],
+        ["a"],
+        ["true", "true", "true"],
+        [],
+    ]
 
 
 def test_a_legacy_key_carries_over_until_the_kit_key_is_set(kit):
