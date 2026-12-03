@@ -761,6 +761,8 @@ def test_clustered_anchor_pills_never_overlap(real_cache):
                 assert not (a[0] < c[1] and c[0] < a[1] and a[2] < c[3] and c[2] < a[3])
         # Every anchor still links, pill or not.
         assert page.locator("a[href*='/pull/']").count() == 12
+        # The row says how many went without a label.
+        assert f"{12 - len(boxes)} unlabelled" in page.locator(".labels .row").first.inner_text()
         assert page.errors == []
     finally:
         b.close()

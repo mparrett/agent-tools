@@ -400,7 +400,10 @@ function render() {
     svg.push(`<line x1="0" x2="100%" y1="${r.y + r.h}" y2="${r.y + r.h}" stroke="var(--grid)"/>`);
     if (r.kind === 'repo') {
       const list = r.list;
-      labels.push(`<div class="row" style="height:${r.h}px"><span class="t">${esc(r.repo)}</span><span class="d">${list.length} anchors</span></div>`);
+      // A cluster past the last level leaves some anchors as bare dots; say so.
+      const bare = r.lay.at.filter((p) => p.lv < 0).length;
+      labels.push(`<div class="row" style="height:${r.h}px"${bare ? ` data-tip="${bare} anchors crowd too close to label at this zoom; zoom in to label them, or hover their dots"` : ''}><span class="t">${esc(r.repo)}</span>`
+        + `<span class="d">${list.length} anchors${bare ? ` · ${bare} unlabelled` : ''}</span></div>`);
       // Each label is a pill, so a PR link has something the size of a fingertip to
       // click; pillLayout stacked them so none overlaps.
       for (const [i, a] of list.entries()) {
@@ -522,7 +525,9 @@ const labelWidth = (() => {
     }
     probe.textContent = text;
     const w = probe.getComputedTextLength() || text.length * 7;
-    cache.set(text, w);
+    // Measured in a fallback font while the embedded one decodes, a width would be
+    // too narrow for good; init() re-renders once fonts are ready.
+    if (!document.fonts || document.fonts.status === 'loaded') cache.set(text, w);
     return w;
   };
 })();
@@ -948,6 +953,8 @@ function init() {
   });
   legend();
   render();
+  // The first render may have measured pill labels before the embedded font was ready.
+  document.fonts?.ready.then(() => { state.keepScroll = true; render(); });
 }
 init();
 </script>
