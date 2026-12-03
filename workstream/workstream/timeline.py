@@ -89,12 +89,19 @@ def backup(path: Path, now: datetime) -> Optional[Path]:
 WEFT_ENV_KEYS = ("version", "store", "log", "events", "bytes", "ns")
 
 
-def dev_info(weft_env: Optional[dict], **counts) -> dict:
+def dev_info(weft_env: Optional[dict], home: Optional[str] = None, **counts) -> dict:
     """The page's dev panel data: the weft store the page was read from, plus
-    whatever counts the caller measured (nodes, build seconds, ...)."""
-    out = {k: v for k, v in counts.items() if v is not None}
+    whatever the caller measured (nodes, build seconds, the command, ...). Paths
+    under `home` (default: the user's) are written from `~`, so a shared page
+    doesn't carry the account name the actor was dropped to keep out."""
+    home = (home or str(Path.home())).rstrip("/")
+
+    def tidy(v):
+        return v.replace(home + "/", "~/") if isinstance(v, str) and home else v
+
+    out = {k: tidy(v) for k, v in counts.items() if v is not None}
     if weft_env:
-        out["weft"] = {k: weft_env[k] for k in WEFT_ENV_KEYS if k in weft_env}
+        out["weft"] = {k: tidy(weft_env[k]) for k in WEFT_ENV_KEYS if k in weft_env}
     return out
 
 

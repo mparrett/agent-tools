@@ -483,7 +483,8 @@ function foldStrip(M, r, X) {
     const faded = !matches(s, M.extra.get(s.id));
     out.push(TimelineKit.markSvg(TimelineKit.bar({ x0, x1, cy, h: 10, color: PROJECT_COLOR.get(projectOf(s)) }),
       { class: `fbar${faded ? ' tk-faded' : ''}` }));
-    if (s.live) out.push(TimelineKit.markSvg(TimelineKit.liveDot({ cx: x1, cy })));
+    // The strip under the bars takes the hover, so nothing drawn on it may.
+    if (s.live) out.push(TimelineKit.markSvg(TimelineKit.liveDot({ cx: x1, cy }), { 'pointer-events': 'none' }));
   }
   return out.join('');
 }
@@ -595,7 +596,7 @@ function devPanel(Ms, sc) {
     + row('namespace', weft.ns ? esc(weft.ns) : '')
     + row('weft nodes', D.weft_nodes != null ? String(D.weft_nodes) : '')
     + row('recent sessions scanned', D.recent_sessions != null ? String(D.recent_sessions) : '')
-    + row('page data', kb($('data').textContent.length));
+    + row('page data', kb(new TextEncoder().encode($('data').textContent).length));
   const stats = Object.keys(inPage).map((k) => row(k, `${drawn[k]}${drawn[k] !== inPage[k] ? ` <span style="color:var(--muted)">of ${inPage[k]}</span>` : ''}`)).join('')
     + row('idle gaps collapsed', String(sc.gaps.length))
     + row('px per hour', sc.pxPerHour.toFixed(1))

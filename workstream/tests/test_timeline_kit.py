@@ -504,6 +504,7 @@ def test_the_dev_panel_says_where_the_data_came_from(real_cache):
             "events": 7,
             "actor": "user:someone",
         },
+        home="/y",
         weft_nodes=3,
         build_seconds=0.5,
         missing=None,
@@ -513,6 +514,10 @@ def test_the_dev_panel_says_where_the_data_came_from(real_cache):
         "build_seconds": 0.5,
         "weft": {"version": "0.1", "store": "/x/.weft", "log": "/x/.weft/log.jsonl", "events": 7},
     }
+    # Paths under home lose the account name.
+    assert timeline.dev_info(
+        {"store": "/home/me/.weft"}, home="/home/me", command="x -o /home/me/t.html"
+    ) == {"command": "x -o ~/t.html", "weft": {"store": "~/.weft"}}
     html = timeline.render(
         _two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all", dev=dev
     )
