@@ -643,3 +643,82 @@ def test_a_drag_pans_the_chart_and_is_not_a_click(real_cache):
     finally:
         b.close()
         p.stop()
+
+
+def test_zooming_in_on_a_short_timeline_never_shrinks_it(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    session = {
+        "id": "a" * 36,
+        "kind": "claude",
+        "role": "canonical",
+        "started": "2026-07-01T09:00:00Z",
+        "last_seen": "2026-07-01T10:00:00Z",
+    }
+    html = timeline.render([_show("w", [session])], datetime(2026, 7, 2, tzinfo=timezone.utc))
+    p, b, page = _page(sync_api, html)
+    try:
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.wait_for_timeout(300)
+        before = page.evaluate("state.sc.pxPerHour")
+        assert before > 400  # an hour's work fitted to the view
+        page.click("#zin")
+        assert page.evaluate("state.sc.pxPerHour") > before
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_a_drag_clears_the_preset(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    p, b, page = _page(sync_api, _ten_days())
+    try:
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.wait_for_timeout(300)
+        page.click("#zpresets button[data-days='1']")
+        box = page.locator(".scroll").bounding_box()
+        page.mouse.move(box["x"] + 300, box["y"] + 60)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 900, box["y"] + 60, steps=5)
+        page.mouse.up()
+        assert page.locator("#zpresets button[aria-pressed='true']").count() == 0
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_opening_info_refits_a_preset_without_losing_the_place(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    sessions = [
+        {
+            "id": f"{d:02d}" * 18,
+            "kind": "claude",
+            "role": "canonical",
+            "started": f"2026-07-{d:02d}T00:00:00Z",
+            "last_seen": f"2026-07-{d:02d}T23:59:00Z",
+        }
+        for d in range(1, 11)
+    ]
+    html = timeline.render(
+        [_show("one", sessions), _show("two", sessions[:1])],
+        datetime(2026, 7, 11, tzinfo=timezone.utc),
+        start="all",
+    )
+    left = "state.sc.msAt(document.querySelector('.scroll').scrollLeft + 24)"
+    p, b, page = _page(sync_api, html)
+    try:
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.wait_for_timeout(300)
+        page.click("#zpresets button[data-days='1']")
+        # Scrolled back from the end, by the scrollbar's route rather than a drag.
+        page.evaluate("document.querySelector('.scroll').scrollLeft -= 2000")
+        before = page.evaluate(left)
+        page.click("[data-ws-info='one'] >> nth=0")
+        assert page.locator("#side").is_visible()
+        assert page.locator("#zpresets button[aria-pressed='true']").inner_text() == "1d"
+        assert abs(page.evaluate(left) - before) < 30 * 60e3
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()

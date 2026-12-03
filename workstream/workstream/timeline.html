@@ -638,7 +638,9 @@ function zoom(f, at) {
   const el = document.querySelector('.scroll'), sc = state.sc;
   if (!el || !sc) return;
   if (at === undefined) at = el.clientWidth / 2;
-  const pph = Math.max(1, Math.min(400, sc.pxPerHour * f));
+  // A short timeline's fit can already exceed 400 px/h, so the cap never sits below
+  // the fit: a zoom in must not come out smaller.
+  const pph = Math.max(1, Math.min(Math.max(400, sc.fit * 8), sc.pxPerHour * f));
   state.zoom = pph / sc.fit;
   state.preset = 0;
   state.anchor = { ms: sc.msAt(el.scrollLeft + at), at };
@@ -648,14 +650,17 @@ function zoom(f, at) {
 // A preset fits the last N days before the axis end into the view and scrolls
 // there. Collapsed gaps inside that span are left out of the fit, as they are on
 // screen, so "3d" under idle: collapse shows three days of wall time.
-function zoomToDays(days) {
+// `keepMs`, when given, is a moment to keep at the view's left edge instead of
+// landing on the axis end: a refit for a new width shouldn't lose the user's place.
+function zoomToDays(days, keepMs) {
   const sc = state.sc;
   if (!sc) return;
   const start = Math.max(sc.t0, sc.t1 - days * 864e5);
   // Clip rather than filter: a gap that straddles `start` still squeezes its in-window part.
   const gaps = sc.gaps.filter(([a, b]) => b > start && a < sc.t1).map(([a, b]) => [Math.max(a, start), Math.min(b, sc.t1)]);
-  const pph = TimelineKit.fitPxPerHour({ t0: start, t1: sc.t1, gaps, room: sc.room, min: 1, max: 400 });
+  const pph = TimelineKit.fitPxPerHour({ t0: start, t1: sc.t1, gaps, room: sc.room, min: 1, max: Math.max(400, sc.fit) });
   state.zoom = pph / sc.fit;
+  if (keepMs !== undefined) state.anchor = { ms: keepMs, at: PAD_PX };
   zoomGen++;
   render();
   state.preset = days;
@@ -705,6 +710,8 @@ function dragToPan() {
   board.addEventListener('pointerdown', (ev) => {
     const el = ev.target.closest('.scroll');
     if (!el || ev.pointerType !== 'mouse' || ev.button !== 0) return;
+    // A press below the content is on the element's own scrollbar, which scrolls itself.
+    if (ev.clientY >= el.getBoundingClientRect().top + el.clientHeight) return;
     drag = { x: ev.clientX, y: ev.clientY, left: el.scrollLeft, top: window.scrollY, id: ev.pointerId, moved: false, gen: zoomGen };
   });
   board.addEventListener('pointermove', (ev) => {
@@ -721,6 +728,9 @@ function dragToPan() {
       board.setPointerCapture(ev.pointerId);
       board.classList.add('panning');
       $('tip').style.display = 'none';
+      // Panned off the last N days, the view no longer spans the preset.
+      state.preset = 0;
+      paintPresets();
     }
     el.scrollLeft = drag.left - dx;
     window.scrollTo(window.scrollX, drag.top - dy);
@@ -822,10 +832,12 @@ function init() {
       const n = inf.dataset.wsInfo;
       state.info = state.info === n ? null : n;
       state.keepScroll = true;
-      // The column changes the board's width, so a preset is fitted again for it.
-      const preset = state.preset;
+      // The column changes the board's width, so a preset is fitted again for it,
+      // keeping the moment at the view's left edge where it was.
+      const preset = state.preset, el = document.querySelector('.scroll');
+      const leftMs = el && state.sc ? state.sc.msAt(el.scrollLeft + PAD_PX) : undefined;
       render();
-      if (preset) zoomToDays(preset);
+      if (preset) zoomToDays(preset, leftMs);
       if (state.info) $('side').scrollTop = 0;
       return;
     }
