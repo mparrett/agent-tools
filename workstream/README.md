@@ -38,15 +38,18 @@ Every command takes `--json`. Refs: `claude:<sid>` · `agent:<parent>/<id>` ·
 anchor lanes, and messages drawn between sessions. Its time axis is the one
 claude-graph's page draws (see `timeline_kit.js`): stretches with no activity
 collapse into hatched bands, `over:` sets how long one must be (90m, 3h or 6h),
-and `ends: now` runs the axis to the present. Those settings are shared with
+`ends: now` runs the axis to the present, and `weekends: dim` shades Saturdays and
+Sundays. Those settings are shared with
 claude-graph's page in the same browser. A session counts as active from its
 start to when it was last seen. A session's color is its project's (its first repo,
 else the repo its working directory is in), the same color claude-graph's page gives that project;
 a canonical session is solid and any other one outlined. The filter box (id, project,
 PR, prompt text) and the project chips fade sessions that don't match, and the theme
 toggle is shared with claude-graph's page. Any set of the embedded workstreams can be shown together on one
-time axis, each under a header that folds it away; the URL hash names the set
-(`#a,b`, or `#*` for all). It embeds each workstream's `show --json`, so it is
+time axis, each under a header that folds it to one row of its sessions' bars, drawn
+translucent so overlap shows darker; the header's `info` button opens the workstream's
+details, and the URL hash names the set (`#a,b`, or `#*` for all). The `dev` button
+shows the weft store and log the page was read from, and counts of what it holds. It embeds each workstream's `show --json`, so it is
 a snapshot: rerun it to refresh.
 
 ## Setup

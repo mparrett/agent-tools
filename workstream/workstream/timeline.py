@@ -84,6 +84,20 @@ def backup(path: Path, now: datetime) -> Optional[Path]:
     raise RuntimeError(f"no free backup name for {path}")
 
 
+# What the dev panel shows of `weft env`. The actor is left out: it is usually an
+# email address, and the page may be passed around.
+WEFT_ENV_KEYS = ("version", "store", "log", "events", "bytes", "ns")
+
+
+def dev_info(weft_env: Optional[dict], **counts) -> dict:
+    """The page's dev panel data: the weft store the page was read from, plus
+    whatever counts the caller measured (nodes, build seconds, ...)."""
+    out = {k: v for k, v in counts.items() if v is not None}
+    if weft_env:
+        out["weft"] = {k: weft_env[k] for k in WEFT_ENV_KEYS if k in weft_env}
+    return out
+
+
 def project_of(session: dict) -> Optional[str]:
     """The name claude-graph gives a session's project: its first canonical repo root's.
     claude-graph derives `repos` from the session's cwds, so a session here with no
@@ -95,10 +109,13 @@ def project_of(session: dict) -> Optional[str]:
     return root.rstrip("/").rsplit("/", 1)[-1] if root else None
 
 
-def render(shows: list[dict], generated_at: datetime, start: str = "first") -> str:
+def render(
+    shows: list[dict], generated_at: datetime, start: str = "first", dev: Optional[dict] = None
+) -> str:
     """`shows` are `show --json` payloads, in the order the picker lists them. `start`
     is what the page opens on when its URL names nothing: "first" (the newest) or
-    "all" (every workstream embedded)."""
+    "all" (every workstream embedded). `dev` is what the page's dev panel says about
+    where its data came from (see `dev_info`)."""
     if start not in ("first", "all"):
         raise ValueError(f"start must be 'first' or 'all', not {start!r}")
     pkg = resources.files("workstream")
@@ -115,6 +132,7 @@ def render(shows: list[dict], generated_at: datetime, start: str = "first") -> s
         "generated_at": generated_at.isoformat(timespec="seconds"),
         "start": start,
         "workstreams": shows,
+        "dev": dev or {},
     }
     # Inside <script>, `</script` ends the element and `<!--` then `<script`
     # stops the real end tag from closing it. With no `<` left, neither can

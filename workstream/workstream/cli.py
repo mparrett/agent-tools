@@ -19,6 +19,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from workstream import (
+    __version__,
     anchors,
     attribution,
     frontier,
@@ -738,6 +739,7 @@ def _newest_first(wss: list[store.Workstream]) -> list[store.Workstream]:
 
 
 def cmd_timeline(args) -> int:
+    began = time.monotonic()
     nodes = store.export_nodes()
     if args.ws:
         wss = [store.get(name, nodes) for name in args.ws]
@@ -762,7 +764,15 @@ def cmd_timeline(args) -> int:
     # Naming workstreams or asking for --all says which ones you want to see, so the
     # page opens on all of them; the default recent set opens on the newest.
     start = "all" if args.ws or args.all else "first"
-    html = timeline.render(shows, datetime.now(timezone.utc), start=start)
+    dev = timeline.dev_info(
+        store.env(),
+        version=__version__,
+        command=" ".join(["workstream", *sys.argv[1:]]),
+        weft_nodes=len(nodes),
+        recent_sessions=len(recent),
+        build_seconds=round(time.monotonic() - began, 2),
+    )
+    html = timeline.render(shows, datetime.now(timezone.utc), start=start, dev=dev)
     if args.output == "-":
         sys.stdout.write(html)
         return 0
