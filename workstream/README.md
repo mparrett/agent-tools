@@ -49,7 +49,9 @@ toggle is shared with claude-graph's page. Any set of the embedded workstreams c
 time axis, each under a header coloured by its sessions' projects (a stripe split by
 each one's share of active hours, and a tint in the main one's colour) that folds it to one row of its sessions' bars, drawn
 translucent so overlap shows darker; the header's `info` button opens the workstream's
-details in a column beside the timeline, and the URL hash names the set (`#a,b`, or `#*` for all). The `dev` button
+details in a column beside the timeline, and the URL hash names the set (`#a,b`, or `#*` for all). Several shown sort by
+`last active`, `touched` (the default), `age`, `name` or `sessions`, with a reverse toggle,
+`live first` (on by default) and `show: live` to keep only workstreams with a live session. The `dev` button
 shows the weft store and log the page was read from, and counts of what it holds. ⌘/Ctrl + scroll or a
 pinch zooms about the cursor, a mouse drag pans, and `1d`/`3d`/`7d` fit the last days
 to the view. It embeds each workstream's `show --json`, so it is

@@ -814,3 +814,99 @@ def test_a_workstream_wears_its_projects_shares_and_its_main_colour(real_cache):
     finally:
         b.close()
         p.stop()
+
+
+def _sortable():
+    # In file (touched) order: mid, zed, ann. zed is live; ann has the most sessions
+    # and started first; mid was active last among the ones not live.
+    def sess(c, start, end, live=False):
+        return {
+            "id": c * 36,
+            "kind": "claude",
+            "role": "canonical",
+            "started": f"2026-07-0{start}T09:00:00Z",
+            "last_seen": f"2026-07-0{end}T10:00:00Z",
+            "live": live,
+        }
+
+    return timeline.render(
+        [
+            _show("mid", [sess("a", 3, 6)]),
+            _show("zed", [sess("b", 2, 4, live=True)]),
+            _show("ann", [sess("c", 1, 2), sess("d", 1, 3)]),
+        ],
+        datetime(2026, 7, 7, tzinfo=timezone.utc),
+        start="all",
+    )
+
+
+def test_workstreams_sort_by_each_key_reverse_and_put_live_first(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    p, b, page = _page(sync_api, _sortable())
+    order = "[...document.querySelectorAll('.labels .ws')].map(e => e.dataset.ws)"
+    # A sort key this page doesn't know falls back to touched, with its button pressed.
+    page.evaluate("localStorage.setItem('ws-timeline', JSON.stringify({sort: 'gone'}))")
+    page.reload()
+    assert (
+        page.locator("#sortkeys button[aria-pressed='true']").get_attribute("data-value")
+        == "touched"
+    )
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    try:
+        # Default: touched order, live first.
+        assert page.evaluate(order) == ["zed", "mid", "ann"]
+        page.click("#livefirst")
+        assert page.evaluate(order) == ["mid", "zed", "ann"]
+        for key, want in [
+            ("name", ["ann", "mid", "zed"]),
+            ("sessions", ["ann", "mid", "zed"]),
+            ("age", ["ann", "zed", "mid"]),
+            ("active", ["zed", "mid", "ann"]),
+        ]:
+            page.click(f"#sortkeys button[data-value='{key}']")
+            assert page.evaluate(order) == want, key
+        page.click("#sortkeys button[data-value='name']")
+        page.click("#sortrev")
+        assert page.evaluate(order) == ["zed", "mid", "ann"]
+        assert page.locator("#sortrev").inner_text() == "↑"
+        # The choice is remembered.
+        page.reload()
+        assert page.evaluate(order) == ["zed", "mid", "ann"]
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_show_live_keeps_only_workstreams_with_a_live_session(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    p, b, page = _page(sync_api, _sortable())
+    try:
+        page.click("#showlive button[data-value='live']")
+        assert page.evaluate(
+            "[...document.querySelectorAll('.labels .ws')].map(e => e.dataset.ws)"
+        ) == ["zed"]
+        assert page.locator("#title").inner_text() == "1 of 3 workstreams"
+        page.click("#showlive button[data-value='all']")
+        assert page.locator(".labels .ws").count() == 3
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_show_live_with_nothing_live_says_so(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    html = timeline.render(_two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
+    p, b, page = _page(sync_api, html)
+    try:
+        page.click("#showlive button[data-value='live']")
+        assert "live session" in page.locator("#board .empty").inner_text()
+        assert page.locator("#chips").count() == 0
+        page.click("#showlive button[data-value='all']")
+        assert page.locator(".labels .ws").count() == 2
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()

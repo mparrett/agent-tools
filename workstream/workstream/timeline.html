@@ -107,6 +107,9 @@ svg a:hover .apill { stroke-width: 2; }
 #dev { margin-top: 14px; }
 #dev .card { font-size: var(--tk-fs-sm); }
 .zoomctl { margin-left: auto; }
+.sortbtn { font-size: var(--tk-fs-sm); padding: 2px 8px; margin-left: 4px; }
+.sortbtn[aria-pressed="true"] { border-color: var(--canonical); }
+.empty { padding: 24px; color: var(--muted); grid-column: 1 / -1; }
 .pick { position: relative; }
 .menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 300px; max-width: calc(100vw - 32px); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--faint); border-radius: var(--tk-radius); padding: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
 .menu .bar { display: flex; gap: 6px; padding: 2px 4px 6px; border-bottom: 1px solid var(--grid); margin-bottom: 4px; }
@@ -138,6 +141,9 @@ svg a:hover .apill { stroke-width: 2; }
       <button id="pickbtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="menu" id="menu" hidden></div>
     </div>
+    <span class="tk-control" id="sortctl"><span class="tk-control-label">sort:</span><span id="sortkeys"></span>
+      <button id="sortrev" class="sortbtn"></button><button id="livefirst" class="sortbtn" title="live workstreams before the rest, each part in the chosen order">live first</button></span>
+    <span class="tk-control" id="showctl"><span class="tk-control-label">show:</span><span id="showlive"></span></span>
     <input id="q" type="search" placeholder="filter: id, project, PR, prompt…" size="28">
     <span id="axis-controls" style="display: contents"></span>
     <span class="tk-control"><span class="tk-control-label">tool calls:</span><span id="tools"></span></span>
@@ -212,7 +218,7 @@ try { if (localStorage.getItem('timeline-kit-idle') == null && store.compress ==
 // `info` is the keyOf a workstream whose details are open, with several shown.
 // `preset` is the zoom preset's days while the view still spans it, else 0; `anchor`
 // is the moment a zoom keeps under a point of the view.
-const state = { sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1, info: null, dev: store.dev ?? false, preset: 0, anchor: null };
+const state = { sort: store.sort ?? 'touched', rev: store.rev ?? false, liveFirst: store.liveFirst ?? true, liveOnly: store.liveOnly ?? false, sel: [0], collapsed: new Set(), tools: store.tools ?? false, zoom: 1, info: null, dev: store.dev ?? false, preset: 0, anchor: null };
 const nameOf = (i) => DATA.workstreams[i].frontier.workstream.name || DATA.workstreams[i].frontier.workstream.id;
 // What `collapsed` holds: the same name-or-id the picker shows, since a workstream can lack a name.
 const keyOf = (M) => M.F.workstream.name || M.F.workstream.id;
@@ -338,20 +344,70 @@ function scaleFor(Ms) {
   return { ...sc, width: sc.x(t1) + PAD_PX + 60, fit, room: avail };
 }
 
+// Ways to order several workstreams on the board, each with its natural direction
+// (the reverse button flips it): `key` gives a number or string, `desc` whether the
+// larger comes first. `i` is the workstream's place in the file, which the CLI wrote
+// newest-touched first. Ties keep that order.
+const SORTS = {
+  active: { label: 'last active', title: 'newest session activity first (a live session counts as now)', desc: true,
+    key: (M) => Math.max(-Infinity, ...M.top.map((s) => (s.live ? NOW : ts(s.last_seen))).filter((t) => !isNaN(t))) },
+  touched: { label: 'touched', title: 'the workstream most recently touched first', desc: false, key: (M, i) => i },
+  age: { label: 'age', title: 'the workstream whose first session started longest ago first', desc: false,
+    key: (M) => Math.min(Infinity, ...M.top.map((s) => ts(s.started)).filter((t) => !isNaN(t))) },
+  name: { label: 'name', title: 'by name, A to Z', desc: false, key: (M) => keyOf(M).toLowerCase() },
+  sessions: { label: 'sessions', title: 'the workstream with the most sessions first', desc: true, key: (M) => M.top.length },
+};
+const isLive = (M) => M.top.some((s) => s.live);
+// The picked workstreams in board order, and with "show: live", only the live ones.
+function arrange(sel) {
+  const S = SORTS[state.sort] || SORTS.touched, dir = (S.desc ? -1 : 1) * (state.rev ? -1 : 1);
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return sel.map((i) => ({ i, M: modelOf(i) }))
+    .filter(({ M }) => !state.liveOnly || isLive(M))
+    .sort((a, b) => (state.liveFirst ? isLive(b.M) - isLive(a.M) : 0)
+      || dir * cmp(S.key(a.M, a.i), S.key(b.M, b.i)) || a.i - b.i)
+    .map(({ M }) => M);
+}
+function paintSort() {
+  const S = SORTS[state.sort] || SORTS.touched, natural = !state.rev;
+  // The arrow says which end comes first, in the key's own terms.
+  const words = { active: ['newest first', 'oldest first'], touched: ['newest first', 'oldest first'], age: ['oldest first', 'newest first'],
+    name: ['A to Z', 'Z to A'], sessions: ['most first', 'fewest first'] }[state.sort] || ['', ''];
+  $('sortrev').textContent = natural ? '↓' : '↑';
+  $('sortrev').title = `${natural ? words[0] : words[1]}; click for ${natural ? words[1] : words[0]}`;
+  $('sortrev').setAttribute('aria-pressed', String(state.rev));
+  $('livefirst').setAttribute('aria-pressed', String(state.liveFirst));
+}
+
 function render() {
-  const Ms = state.sel.map(modelOf);
+  const picked = state.sel.map(modelOf);
+  // Sorting and the live filter order several workstreams; one alone has nothing to sort.
+  const several = state.sel.length > 1;
+  $('sortctl').style.display = $('showctl').style.display = several ? '' : 'none';
+  const Ms = several ? arrange(state.sel) : picked;
+  state.Ms = Ms;
+  if (!Ms.length) {
+    $('title').textContent = `${picked.length} workstreams`;
+    $('meta').textContent = 'none of them live';
+    $('board').innerHTML = '<div class="empty">None of the picked workstreams has a live session. Pick show: all to see them.</div>';
+    $('details').innerHTML = $('side').innerHTML = $('projects').innerHTML = '';
+    $('side').hidden = true;
+    document.title = 'Workstream Timeline';
+    pickLabel();
+    return;
+  }
   // Chips for the projects in what's shown, plus any still chosen: a chosen project
   // that left the view stays chosen (picking another workstream doesn't silently drop
   // the filter), and keeps its pressed chip so the fading has a visible cause.
   const projects = [...new Set([...Ms.flatMap((M) => M.top.map(projectOf)), ...chosenProjects])].sort();
   $('projects').innerHTML = '<span>filter by project:</span><span id="chips"></span>';
   TimelineKit.projectChips($('chips'), projects, PROJECT_COLOR, chosenProjects, () => { state.keepScroll = true; render(); });
-  const multi = Ms.length > 1;
+  const multi = several;
   const sessionsOf = (M) => M.top.length, liveOf = (M) => M.top.filter((s) => s.live).length;
   const nSess = Ms.reduce((n, M) => n + sessionsOf(M), 0), nLive = Ms.reduce((n, M) => n + liveOf(M), 0);
   const liveChip = nLive ? ` · <span class="chip live">${nLive} live</span>` : '';
   if (multi) {
-    $('title').textContent = `${Ms.length} workstreams`;
+    $('title').textContent = Ms.length < picked.length ? `${Ms.length} of ${picked.length} workstreams` : `${Ms.length} workstreams`;
     $('meta').innerHTML = `${nSess} sessions${liveChip} · generated ${esc(fmtTime(NOW))}`;
     document.title = 'Workstream Timeline';
   } else {
@@ -762,7 +818,8 @@ function paintPresets() {
 // per frame so a fast flick redraws once.
 function zoomGestures() {
   const board = $('board');
-  const atOf = (ev) => ev.clientX - document.querySelector('.scroll').getBoundingClientRect().left;
+  // The board can hold a message rather than a chart (show: live with nothing live).
+  const atOf = (ev) => { const el = document.querySelector('.scroll'); return el ? ev.clientX - el.getBoundingClientRect().left : null; };
   let pending = 0, at = 0, queued = false;
   board.addEventListener('wheel', (ev) => {
     if ((!ev.ctrlKey && !ev.metaKey) || !ev.target.closest('.scroll')) return;
@@ -783,7 +840,8 @@ function zoomGestures() {
   board.addEventListener('gesturestart', (ev) => { ev.preventDefault(); lastScale = 1; });
   board.addEventListener('gesturechange', (ev) => {
     ev.preventDefault();
-    zoom(ev.scale / lastScale, atOf(ev));
+    const at = atOf(ev);
+    if (at != null) zoom(ev.scale / lastScale, at);
     lastScale = ev.scale;
   });
 }
@@ -960,6 +1018,16 @@ function init() {
   dragToPan();
   $('q').addEventListener('input', () => { state.keepScroll = true; render(); });
   TimelineKit.themeControl($('theme-host'), axisSet);
+  // A key saved by an older or newer page that this one lacks falls back to the default.
+  if (!SORTS[state.sort]) state.sort = 'touched';
+  const resort = () => { save(); paintSort(); state.keepScroll = true; render(); };
+  TimelineKit.segToggle($('sortkeys'), Object.entries(SORTS).map(([k, S]) => [k, S.label, S.title]), state.sort,
+    (v) => { state.sort = store.sort = v; state.rev = store.rev = false; paintSort(); resort(); });
+  $('sortrev').onclick = () => { state.rev = store.rev = !state.rev; resort(); };
+  $('livefirst').onclick = () => { state.liveFirst = store.liveFirst = !state.liveFirst; resort(); };
+  TimelineKit.segToggle($('showlive'), [['all', 'all', 'every picked workstream'], ['live', 'live', 'only workstreams with a live session']],
+    state.liveOnly ? 'live' : 'all', (v) => { state.liveOnly = store.liveOnly = v === 'live'; resort(); });
+  paintSort();
   $('devbtn').onclick = () => { state.dev = store.dev = !state.dev; save(); state.keepScroll = true; render(); };
   // The fit was for the old width, so a resize leaves the view no longer spanning a preset.
   let rz; window.onresize = () => { state.preset = 0; clearTimeout(rz); rz = setTimeout(render, 150); };
@@ -979,7 +1047,7 @@ function init() {
     if (!el) { tip.style.display = 'none'; return; }
     if (strip) {
       const px = ev.clientX - strip.ownerSVGElement.getBoundingClientRect().left;
-      tip.textContent = foldTip(state.sel.map(modelOf)[+strip.dataset.fold], state.sc.msAt(px));
+      tip.textContent = foldTip(state.Ms[+strip.dataset.fold], state.sc.msAt(px));
     } else tip.textContent = el.getAttribute('data-tip');
     tip.style.display = 'block';
     const r = tip.getBoundingClientRect();
