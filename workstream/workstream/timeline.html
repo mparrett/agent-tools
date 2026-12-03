@@ -85,7 +85,8 @@ svg a { cursor: pointer; }
 .labels .lhead { display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--grid); }
 .labels .lhead button { font-size: var(--tk-fs-xs); padding: 1px 6px; color: var(--muted); }
 /* The tint is the workstream's own colour now, so the open-info mark is an inset ring. */
-.labels .ws.info { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--canonical) 55%, transparent); }
+.labels .ws.info::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--canonical) 55%, transparent); }
 /* A workstream's colours: the stripe shows its projects' shares, the swatch its main one. */
 .labels .ws { position: relative; }
 .wsstripe { position: absolute; left: 0; top: 0; bottom: 0; width: 5px; display: flex; flex-direction: column; }
@@ -221,12 +222,13 @@ const modelOf = (i) => models.get(i) || models.set(i, model(DATA.workstreams[i])
 // A workstream's colours, from its top-level sessions' projects: each project's share
 // of their active hours, largest first (ties by name, so the order is stable), and the
 // main project, whose colour stands in wherever one colour is needed. A session with
-// no known project counts in the shares but is main only when nothing else is.
+// no known project counts in the shares but is main only when nothing else is. Each
+// session counts as at least a minute, so one with no usable span still shows.
 function colorsOf(top) {
   const hours = new Map();
   for (const s of top) {
     const t0 = ts(s.started), t1 = s.live ? NOW : ts(s.last_seen);
-    const h = isNaN(t0) || isNaN(t1) ? 0 : Math.max(0, t1 - t0);
+    const h = Math.max(60e3, isNaN(t0) || isNaN(t1) ? 0 : t1 - t0);
     hours.set(projectOf(s), (hours.get(projectOf(s)) || 0) + h);
   }
   const total = [...hours.values()].reduce((a, b) => a + b, 0);
@@ -891,7 +893,10 @@ function init() {
     + DATA.workstreams.map((w, i) => {
       const n = (w.frontier.sessions || []).filter((s) => s.kind !== 'subagent').length;
       const live = (w.frontier.sessions || []).filter((s) => s.kind !== 'subagent' && s.live).length;
-      return `<label><input type="checkbox" data-i="${i}">${swatch(modelOf(i).colors)}<span>${esc(nameOf(i))}</span>`
+      // From the sessions alone, not modelOf: the picker lists every workstream, and one
+      // with data the full model can't take should still list.
+      const colors = colorsOf((w.frontier.sessions || []).filter((s) => s.kind !== 'subagent'));
+      return `<label><input type="checkbox" data-i="${i}">${swatch(colors)}<span>${esc(nameOf(i))}</span>`
         + `<span class="n">${n} session${n === 1 ? '' : 's'}${live ? ` · ${live} live` : ''}</span>`
         + `<button class="only" data-only-i="${i}" title="show only this one">only</button></label>`;
     }).join('');

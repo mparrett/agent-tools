@@ -800,6 +800,14 @@ def test_a_workstream_wears_its_projects_shares_and_its_main_colour(real_cache):
         main = page.evaluate("modelOf(0).colors.main")
         assert main["p"] == "alpha" and main["c"] == colors["alpha"]
         assert page.locator(".labels .ws[data-ws='plain'] .wsstripe i").count() == 1
+        # A session with no usable span still puts its project in the stripe.
+        assert (
+            page.evaluate(
+                "colorsOf([{started: '2026-07-01T09:00:00Z', last_seen: '2026-07-01T12:00:00Z', project: 'alpha'},"
+                " {started: '2026-07-01T09:00:00Z', project: 'beta'}]).shares.map(x => x.p + (x.f > 0)).join()"
+            )
+            == "alphatrue,betatrue"
+        )
         # The picker shows each workstream's main colour.
         assert page.locator("#menu .wssw").count() == 2
         assert page.errors == []
