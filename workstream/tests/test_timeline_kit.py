@@ -481,13 +481,14 @@ def test_a_workstreams_info_button_opens_its_details_and_leaves_the_fold_alone(r
     html = timeline.render(_two_shows(), datetime(2026, 7, 2, tzinfo=timezone.utc), start="all")
     p, b, page = _page(sync_api, html)
     try:
-        assert page.locator("#details h2", has_text="Workstream").count() == 0
+        assert page.locator("#side").is_hidden()
         page.click("[data-ws-info='two'] >> nth=0")
+        assert page.locator("#side").is_visible()
         assert page.locator("rect.sbar").count() == 2
-        card = page.locator("#details .card").first
+        card = page.locator("#side .card").first
         assert "workstream" in card.inner_text().lower() and "two" in card.inner_text()
-        page.click("#details .close")
-        assert page.locator("#details h2", has_text="Workstream").count() == 0
+        page.click("#side .close")
+        assert page.locator("#side").is_hidden()
         assert page.errors == []
     finally:
         b.close()
@@ -552,6 +553,92 @@ def test_an_anchor_label_is_a_pill(real_cache):
         pill = page.locator("a rect.apill")
         assert pill.count() == 1
         assert pill.bounding_box()["width"] >= 30
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def _ten_days():
+    # One session a day for ten days, so no stretch is idle long enough to collapse.
+    sessions = [
+        {
+            "id": f"{d:02d}" * 18,
+            "kind": "claude",
+            "role": "canonical",
+            "started": f"2026-07-{d:02d}T00:00:00Z",
+            "last_seen": f"2026-07-{d:02d}T23:59:00Z",
+        }
+        for d in range(1, 11)
+    ]
+    return timeline.render([_show("w", sessions)], datetime(2026, 7, 11, tzinfo=timezone.utc))
+
+
+def test_a_zoom_preset_fits_the_last_days_to_the_view(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    p, b, page = _page(sync_api, _ten_days())
+    try:
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.wait_for_timeout(300)  # the page re-renders 150ms after a resize
+        page.click("#zpresets button[data-days='3']")
+        assert page.locator("#zpresets button[aria-pressed='true']").inner_text() == "3d"
+        # The view's left edge sits about three days before the axis end.
+        span_h = page.evaluate(
+            "(() => { const el = document.querySelector('.scroll'), sc = state.sc;"
+            " return (sc.t1 - sc.msAt(el.scrollLeft + 24)) / 36e5; })()"
+        )
+        assert 66 < span_h < 78
+        page.click("#zin")
+        assert page.locator("#zpresets button[aria-pressed='true']").count() == 0
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_ctrl_wheel_zooms_about_the_cursor(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    p, b, page = _page(sync_api, _ten_days())
+    try:
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.wait_for_timeout(300)  # the page re-renders 150ms after a resize
+        box = page.locator(".scroll").bounding_box()
+        at = box["width"] / 3
+        under = "(at) => state.sc.msAt(document.querySelector('.scroll').scrollLeft + at)"
+        before_ms = page.evaluate(under, at)
+        width = page.locator(".scroll svg").get_attribute("width")
+        page.mouse.move(box["x"] + at, box["y"] + 100)
+        page.keyboard.down("Control")
+        page.mouse.wheel(0, -200)
+        page.keyboard.up("Control")
+        page.wait_for_function(
+            f"document.querySelector('.scroll svg').getAttribute('width') !== '{width}'"
+        )
+        assert int(float(page.locator(".scroll svg").get_attribute("width"))) > int(float(width))
+        # The moment under the cursor stays under it, to within a few minutes.
+        assert abs(page.evaluate(under, at) - before_ms) < 10 * 60e3
+        assert page.errors == []
+    finally:
+        b.close()
+        p.stop()
+
+
+def test_a_drag_pans_the_chart_and_is_not_a_click(real_cache):
+    sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    p, b, page = _page(sync_api, _ten_days())
+    try:
+        page.set_viewport_size({"width": 1400, "height": 800})
+        page.wait_for_timeout(300)  # the page re-renders 150ms after a resize
+        page.click("#zpresets button[data-days='1']")
+        el = page.locator(".scroll")
+        start = page.evaluate("document.querySelector('.scroll').scrollLeft")
+        box = el.bounding_box()
+        page.mouse.move(box["x"] + 400, box["y"] + 60)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 600, box["y"] + 60, steps=5)
+        page.mouse.up()
+        assert page.evaluate("document.querySelector('.scroll').scrollLeft") == start - 200
+        assert page.locator("#tip").inner_text().startswith("copied") is False
         assert page.errors == []
     finally:
         b.close()
