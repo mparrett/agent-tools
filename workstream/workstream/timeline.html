@@ -390,8 +390,9 @@ function render() {
     $('title').textContent = `${picked.length} workstreams`;
     $('meta').textContent = 'none of them live';
     $('board').innerHTML = '<div class="empty">None of the picked workstreams has a live session. Pick show: all to see them.</div>';
-    $('details').innerHTML = $('side').innerHTML = '';
+    $('details').innerHTML = $('side').innerHTML = $('projects').innerHTML = '';
     $('side').hidden = true;
+    document.title = 'Workstream Timeline';
     pickLabel();
     return;
   }
@@ -817,7 +818,8 @@ function paintPresets() {
 // per frame so a fast flick redraws once.
 function zoomGestures() {
   const board = $('board');
-  const atOf = (ev) => ev.clientX - document.querySelector('.scroll').getBoundingClientRect().left;
+  // The board can hold a message rather than a chart (show: live with nothing live).
+  const atOf = (ev) => { const el = document.querySelector('.scroll'); return el ? ev.clientX - el.getBoundingClientRect().left : null; };
   let pending = 0, at = 0, queued = false;
   board.addEventListener('wheel', (ev) => {
     if ((!ev.ctrlKey && !ev.metaKey) || !ev.target.closest('.scroll')) return;
@@ -838,7 +840,8 @@ function zoomGestures() {
   board.addEventListener('gesturestart', (ev) => { ev.preventDefault(); lastScale = 1; });
   board.addEventListener('gesturechange', (ev) => {
     ev.preventDefault();
-    zoom(ev.scale / lastScale, atOf(ev));
+    const at = atOf(ev);
+    if (at != null) zoom(ev.scale / lastScale, at);
     lastScale = ev.scale;
   });
 }
@@ -1015,6 +1018,8 @@ function init() {
   dragToPan();
   $('q').addEventListener('input', () => { state.keepScroll = true; render(); });
   TimelineKit.themeControl($('theme-host'), axisSet);
+  // A key saved by an older or newer page that this one lacks falls back to the default.
+  if (!SORTS[state.sort]) state.sort = 'touched';
   const resort = () => { save(); paintSort(); state.keepScroll = true; render(); };
   TimelineKit.segToggle($('sortkeys'), Object.entries(SORTS).map(([k, S]) => [k, S.label, S.title]), state.sort,
     (v) => { state.sort = store.sort = v; state.rev = store.rev = false; paintSort(); resort(); });

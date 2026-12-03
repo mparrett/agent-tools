@@ -844,6 +844,15 @@ def test_workstreams_sort_by_each_key_reverse_and_put_live_first(real_cache):
     sync_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
     p, b, page = _page(sync_api, _sortable())
     order = "[...document.querySelectorAll('.labels .ws')].map(e => e.dataset.ws)"
+    # A sort key this page doesn't know falls back to touched, with its button pressed.
+    page.evaluate("localStorage.setItem('ws-timeline', JSON.stringify({sort: 'gone'}))")
+    page.reload()
+    assert (
+        page.locator("#sortkeys button[aria-pressed='true']").get_attribute("data-value")
+        == "touched"
+    )
+    page.evaluate("localStorage.clear()")
+    page.reload()
     try:
         # Default: touched order, live first.
         assert page.evaluate(order) == ["zed", "mid", "ann"]
@@ -894,6 +903,7 @@ def test_show_live_with_nothing_live_says_so(real_cache):
     try:
         page.click("#showlive button[data-value='live']")
         assert "live session" in page.locator("#board .empty").inner_text()
+        assert page.locator("#chips").count() == 0
         page.click("#showlive button[data-value='all']")
         assert page.locator(".labels .ws").count() == 2
         assert page.errors == []
