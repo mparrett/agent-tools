@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from synthetic import SyntheticStore, build_all
+from synthetic import CASES, SyntheticStore, build_all
 
 
 @pytest.fixture(autouse=True)
@@ -40,3 +40,23 @@ def synthetic_store(tmp_path, monkeypatch):
 @pytest.fixture
 def acceptance_cases(synthetic_store):
     return build_all(synthetic_store)
+
+
+@pytest.fixture
+def lazy_cases(synthetic_store):
+    """`acceptance_cases`, building each case on first lookup. Most tests read one
+    case, and every case is a few dozen git subprocesses; building all of them for
+    each test dominated the suite. Only for tests that read their own case: one
+    that lists repos, scans the store, or ranks against other cases' sessions
+    needs `acceptance_cases`, or it sees a store missing what it expects."""
+    return _LazyCases(synthetic_store)
+
+
+class _LazyCases(dict):
+    def __init__(self, store: SyntheticStore):
+        super().__init__()
+        self.store = store
+
+    def __missing__(self, name: str) -> dict:
+        self[name] = CASES[name](self.store)
+        return self[name]

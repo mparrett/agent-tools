@@ -36,7 +36,7 @@ needs_weft = pytest.mark.skipif(
 
 
 @pytest.fixture
-def env(acceptance_cases, tmp_path, monkeypatch):
+def env(lazy_cases, tmp_path, monkeypatch):
     """The duplicate-bug case seeded into weft. Its anchors are a worktree and
     a branch, so nothing here reaches for the real `gh`."""
     from test_acceptance import seed
@@ -47,7 +47,7 @@ def env(acceptance_cases, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKSTREAM_DOCS_ROOT", str(tmp_path / "docs"))
     # Wide enough that rich never wraps a path mid-assertion.
     monkeypatch.setenv("COLUMNS", "400")
-    case = acceptance_cases["duplicate-bug"]
+    case = lazy_cases["duplicate-bug"]
     seed(case)
     return case
 
@@ -915,9 +915,7 @@ def test_end_hook_with_a_missing_bin_logs_and_exits_0(end_hook_mod, monkeypatch,
 # --- hook budget ------------------------------------------------------------
 
 
-def test_hook_skips_overlap_facts_and_messages(
-    synthetic_store, acceptance_cases, monkeypatch, capsys
-):
+def test_hook_skips_overlap_facts_and_messages(synthetic_store, lazy_cases, monkeypatch, capsys):
     """The hook's 4 s budget cannot afford the full-facts pass over every
     attached session or the peer-message scan; both feed only weak signals.
     The session resolves, so the call reaches the ranker, and the hooklog is
@@ -937,7 +935,7 @@ def test_hook_skips_overlap_facts_and_messages(
         return real_load(since, **k)
 
     monkeypatch.setattr(hooklog, "load", spy_load)
-    fresh = acceptance_cases["duplicate-bug"]["fresh"].id
+    fresh = lazy_cases["duplicate-bug"]["fresh"].id
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"session_id": fresh})))
     assert cli.main(["hook"]) == 0
     assert "block" in json.loads(capsys.readouterr().out)
