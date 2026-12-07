@@ -412,7 +412,46 @@ def derive_tool_summary(name: str, inp: dict) -> tuple[str, str, str | None]:
         return "todo", f"{len(todos)} items", None
     if name in ("WebFetch", "WebSearch"):
         return "web", _first_line(inp.get("url") or inp.get("query") or "", 48), None
+    if name == "ToolSearch":
+        query = inp.get("query") or ""
+        if query.startswith("select:"):
+            # A select loads named tools; MCP names repeat their server on every entry.
+            names = [n.strip().rpartition("__")[2] for n in query[7:].split(",")]
+            query = ", ".join(n for n in names if n)
+        return "tools", _first_line(query, 60), None
+    if name.startswith("mcp__"):
+        return "mcp", _mcp_arg(name, inp), None
     return name.lower(), _first_line(json.dumps(inp), 48), None
+
+
+def _mcp_server(server: str) -> str:
+    # claude.ai connectors arrive as `claude_ai_<Name>` and plugin servers as
+    # `plugin_<plugin>_<server>`; the prefix is the same on every call and crowds out
+    # the part that tells two servers apart.
+    if server.startswith("claude_ai_"):
+        return server.removeprefix("claude_ai_")
+    parts = server.split("_", 2)
+    if parts[0] == "plugin" and len(parts) == 3:
+        return parts[2]
+    return server
+
+
+def _mcp_arg(name: str, inp: dict) -> str:
+    """`server · tool: first input value` for an `mcp__<server>__<tool>` call. The input
+    value stays in the arg because repeat-collapse keys on (label, arg): without it, a
+    run of different searches against one server would fold into one N× chip."""
+    _, _, rest = name.partition("__")
+    server, _, tool = rest.partition("__")
+    head = f"{_mcp_server(server)} · {tool or server}"
+    first = next(
+        (
+            v
+            for v in inp.values()
+            if isinstance(v, (str, int, float)) and not isinstance(v, bool) and v != ""
+        ),
+        None,
+    )
+    return _first_line(f"{head}: {first}" if first is not None else head, 68)
 
 
 def extract(path: Path, context: bool = True, subagents: str = "none") -> dict:

@@ -7,6 +7,7 @@ An LLM curator would consume the same reel and emit the same deck shape — this
 the rule-based one.
 """
 
+import json
 import re
 
 from .extract import PASTE_RE
@@ -53,6 +54,10 @@ def _tool_element(call, result):
     if call.get("name") == "Bash":
         # The chip's arg is the command's clipped first line; its body shows it all.
         el["command"] = (call.get("input") or {}).get("command") or None
+    if call.get("name", "").startswith("mcp__"):
+        # An MCP chip's arg carries one input value; two clicks at different points
+        # share it, so only identical inputs may fold into an N× chip.
+        el["input_key"] = json.dumps(call.get("input") or {}, sort_keys=True)
     if result:
         el["result"] = result.get("text", "")
         el["is_error"] = result.get("is_error", False)
@@ -219,6 +224,7 @@ def curate(reel: dict, density: str = "jazz") -> dict:
                 # A run chip's arg is the command's clipped first line; two different
                 # scripts can share it, and the chip shows one command with its output.
                 and cur[-1].get("command") == el.get("command")
+                and cur[-1].get("input_key") == el.get("input_key")
                 and not (el.get("subagent") or cur[-1].get("subagent"))
             ):
                 prev = cur[-1]
