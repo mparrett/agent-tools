@@ -166,6 +166,11 @@ def test_tool_summary_names_mcp_and_tool_search_calls():
     assert derive_tool_summary(
         "mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_screenshot", {}
     ) == ("mcp", "chrome-devtools · take_screenshot", None)
+    # only the plugin_<plugin>_ prefix goes; the server's own underscores stay
+    assert derive_tool_summary("mcp__plugin_acme_issue_tracker__create", {})[1] == (
+        "issue_tracker · create"
+    )
+    assert derive_tool_summary("mcp__plugin_registry__get", {})[1] == "plugin_registry · get"
     assert derive_tool_summary("mcp__godot-mcp__run_project", {"projectPath": "/g"})[1] == (
         "godot-mcp · run_project: /g"
     )
@@ -778,6 +783,43 @@ def test_runs_sharing_a_first_line_stay_separate_chips(tmp_path):
     ]
     assert [t["count"] for t in tools] == [1, 1]
     assert ["print(1)" in t["command"] for t in tools] == [True, False]
+
+
+def test_mcp_calls_sharing_an_arg_fold_only_when_their_inputs_match(tmp_path):
+    # Two clicks at different points share the chip's arg ("computer: left_click").
+    name = "mcp__claude-in-chrome__computer"
+    inputs = [
+        {"action": "left_click", "coordinate": [10, 20]},
+        {"action": "left_click", "coordinate": [300, 400]},
+        {"action": "left_click", "coordinate": [300, 400]},
+    ]
+    lines = [{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"content": "go"}}]
+    for i, inp in enumerate(inputs):
+        ts = f"2026-01-01T00:00:0{i}Z"
+        lines.append(
+            {
+                "type": "assistant",
+                "timestamp": ts,
+                "message": {
+                    "content": [{"type": "tool_use", "id": f"m{i}", "name": name, "input": inp}]
+                },
+            }
+        )
+        lines.append(
+            {
+                "type": "user",
+                "timestamp": ts,
+                "message": {
+                    "content": [{"type": "tool_result", "tool_use_id": f"m{i}", "content": "ok"}]
+                },
+            }
+        )
+    src = tmp_path / "s.jsonl"
+    src.write_text("\n".join(json.dumps(x) for x in lines))
+    tools = [
+        e for s in curate(extract(src))["slides"] for e in s["elements"] if e.get("type") == "tool"
+    ]
+    assert [(t["label"], t["count"]) for t in tools] == [("mcp", 1), ("mcp", 2)]
 
 
 def test_an_image_in_a_tool_result_becomes_a_label_not_json(tmp_path):

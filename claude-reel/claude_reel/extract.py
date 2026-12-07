@@ -430,8 +430,9 @@ def _mcp_server(server: str) -> str:
     # the part that tells two servers apart.
     if server.startswith("claude_ai_"):
         return server.removeprefix("claude_ai_")
-    if server.startswith("plugin_"):
-        return server.rsplit("_", 1)[-1]
+    parts = server.split("_", 2)
+    if parts[0] == "plugin" and len(parts) == 3:
+        return parts[2]
     return server
 
 
