@@ -147,6 +147,30 @@ def test_tool_summary_diff_stat():
     )
 
 
+def test_tool_summary_names_mcp_and_tool_search_calls():
+    # Both used to fall through to name.lower() and show as MCP__… / TOOLSEARCH chips.
+    assert derive_tool_summary("ToolSearch", {"query": "select:Read,Edit"}) == (
+        "tools",
+        "Read, Edit",
+        None,
+    )
+    assert derive_tool_summary(
+        "ToolSearch", {"query": "select:mcp__Chrome__navigate,mcp__Chrome__find"}
+    )[1] == ("navigate, find")
+    # a flag is not a subject: True would read as the call's argument
+    assert derive_tool_summary("mcp__Chrome__tabs", {"createIfEmpty": True})[1] == "Chrome · tabs"
+    assert derive_tool_summary("ToolSearch", {"query": "slack send"})[:2] == ("tools", "slack send")
+    assert derive_tool_summary(
+        "mcp__claude_ai_Gmail__search_threads", {"query": "from:alice", "limit": 5}
+    ) == ("mcp", "Gmail · search_threads: from:alice", None)
+    assert derive_tool_summary(
+        "mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_screenshot", {}
+    ) == ("mcp", "chrome-devtools · take_screenshot", None)
+    assert derive_tool_summary("mcp__godot-mcp__run_project", {"projectPath": "/g"})[1] == (
+        "godot-mcp · run_project: /g"
+    )
+
+
 def test_curate_slides_badges_and_repeat(tmp_path):
     deck = curate(extract(_transcript(tmp_path)))
     assert len(deck["slides"]) == 2  # one per real user turn
