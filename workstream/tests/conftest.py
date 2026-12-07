@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import pytest
 from synthetic import CASES, SyntheticStore, build_all
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "ranks: the test ranks a session against the whole store, so its fixture"
+        " builds every synthetic case rather than only the one it reads",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -52,11 +62,21 @@ def lazy_cases(synthetic_store):
     return _LazyCases(synthetic_store)
 
 
-class _LazyCases(dict):
-    def __init__(self, store: SyntheticStore):
-        super().__init__()
-        self.store = store
+class _LazyCases(Mapping):
+    """Iterates and sizes over every case, as `acceptance_cases` does, so a loop over
+    its values checks all of them instead of only those built so far."""
 
-    def __missing__(self, name: str) -> dict:
-        self[name] = CASES[name](self.store)
-        return self[name]
+    def __init__(self, store: SyntheticStore):
+        self.store = store
+        self.built: dict[str, dict] = {}
+
+    def __getitem__(self, name: str) -> dict:
+        if name not in self.built:
+            self.built[name] = CASES[name](self.store)
+        return self.built[name]
+
+    def __iter__(self):
+        return iter(CASES)
+
+    def __len__(self) -> int:
+        return len(CASES)
