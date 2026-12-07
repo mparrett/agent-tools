@@ -592,13 +592,13 @@ def test_to_dict_round_trips_through_json():
 
 
 @pytest.fixture
-def dup(acceptance_cases, monkeypatch, tmp_path):
+def dup(lazy_cases, monkeypatch, tmp_path):
     # The options name a prose path under the docs root; keep it off the real one.
     monkeypatch.setenv("WORKSTREAM_DOCS_ROOT", str(tmp_path / "docs"))
     # The real registry would ask `claude agents`; the frontier only needs ids.
     live: list[dict] = []
     monkeypatch.setattr(seam, "live_registry", lambda *a, **k: live)
-    case = acceptance_cases["duplicate-bug"]
+    case = lazy_cases["duplicate-bug"]
     first, second = case["sessions"]["first"], case["sessions"]["second"]
     w = ws(
         "default-track",

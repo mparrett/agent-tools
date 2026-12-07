@@ -10,14 +10,13 @@ Gotchas scoped to one tool live in `claude-ls/CLAUDE.md`, `mdserve/CLAUDE.md`, a
 ## Run `just test`, not one suite
 
 ```
-just test     # every suite (~2 min)
+just test     # every suite
 just check    # lint + format check
 just fix      # ruff autofixes
 ```
 
-`just test` is slow mostly because of preview-diff's Playwright suite (~85s). Run
-it anyway. Running a single suite is how a cross-package break gets merged — see
-below.
+Run the whole target even when you touched one package: running a single suite is
+how a cross-package break gets merged — see below.
 
 ## CI runs these same recipes, and gates `main`
 

@@ -36,10 +36,16 @@ needs_weft = pytest.mark.skipif(
 
 
 @pytest.fixture
-def env(acceptance_cases, tmp_path, monkeypatch):
+def env(request, tmp_path, monkeypatch):
     """The duplicate-bug case seeded into weft. Its anchors are a worktree and
-    a branch, so nothing here reaches for the real `gh`."""
+    a branch, so nothing here reaches for the real `gh`.
+
+    A test marked `ranks` gets every case built, so the ranker has other cases'
+    sessions to pass over; the rest build only this one."""
     from test_acceptance import seed
+
+    ranks = request.node.get_closest_marker("ranks") is not None
+    cases = request.getfixturevalue("acceptance_cases" if ranks else "lazy_cases")
 
     # The real registry asks `claude agents`, which would see this machine's sessions.
     monkeypatch.setattr(seam, "live_registry", lambda *a, **k: [])
@@ -47,7 +53,7 @@ def env(acceptance_cases, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKSTREAM_DOCS_ROOT", str(tmp_path / "docs"))
     # Wide enough that rich never wraps a path mid-assertion.
     monkeypatch.setenv("COLUMNS", "400")
-    case = acceptance_cases["duplicate-bug"]
+    case = cases["duplicate-bug"]
     seed(case)
     return case
 
@@ -76,6 +82,7 @@ def hook(capsys, monkeypatch, payload) -> dict:
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_match_ranks_the_case_workstream_with_reasons(env, capsys):
     d = run_json(capsys, "match", "--session", env["fresh"].id)
     assert d["session"] == env["fresh"].ref
@@ -86,6 +93,7 @@ def test_match_ranks_the_case_workstream_with_reasons(env, capsys):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_match_text(env, capsys):
     code, out, _ = run(capsys, "match", "--session", env["fresh"].id)
     assert code == 0
@@ -145,6 +153,7 @@ def test_attaching_canonical_twice_leaves_one_claim(env, capsys):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_attach_none_is_reported_by_match(env, capsys):
     fresh = env["fresh"]
     code, out, _ = run(capsys, "attach", "--none", "a one-off question", "--session", fresh.id)
@@ -471,6 +480,7 @@ def test_close_without_force_when_everything_is_settled(env, capsys):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_hook_names_the_workstream_then_orients(env, capsys, monkeypatch):
     fresh = env["fresh"]
     d = hook(capsys, monkeypatch, {"session_id": fresh.id, "source": "startup"})
@@ -493,6 +503,7 @@ def test_hook_names_the_workstream_then_orients(env, capsys, monkeypatch):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_hook_line_counts_capture_age_and_captured_sessions(env, capsys, monkeypatch, tmp_path):
     fresh = env["fresh"]
     assert run(capsys, "attach", "default-track", "--session", fresh.id)[0] == 0
@@ -509,6 +520,7 @@ def test_hook_line_counts_capture_age_and_captured_sessions(env, capsys, monkeyp
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_hook_does_not_probe_anchors_for_an_attached_session(env, capsys, monkeypatch):
     from workstream import anchors
 
@@ -550,6 +562,7 @@ def test_hook_unassociated_with_no_candidates_stays_quiet(capsys, monkeypatch):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_hook_unknown_session_is_quiet(env, capsys, monkeypatch):
     assert hook(capsys, monkeypatch, {"session_id": "ffffffff-0000-4000-8000-00000000ffff"}) == {
         "block": ""
@@ -706,6 +719,7 @@ def test_session_end_never_spawns_gh(env, capsys, monkeypatch):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_start_hook_line_says_the_capture_came_from_the_end_hook(env, capsys, monkeypatch):
     fresh = env["fresh"]
     assert run(capsys, "attach", "default-track", "--session", fresh.id)[0] == 0
@@ -737,6 +751,7 @@ def test_session_end_reports_an_error_and_exits_0(capsys, monkeypatch):
 
 
 @needs_weft
+@pytest.mark.ranks
 def test_not_found_exits_2(env, capsys):
     code, _, err = run(capsys, "show", "no-such-workstream")
     assert code == 2 and "not found" in err
