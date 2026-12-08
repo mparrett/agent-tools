@@ -907,3 +907,28 @@ def test_layout_fits_ios_safari(tmp_path):
     # The phone rules come last in the stylesheet, or the base rules after them win.
     css = html[html.index("<style>") : html.index("</style>")]
     assert css.rindex("@media (pointer: coarse)") > css.index(".dens {") > css.index(".theme {")
+
+
+def test_the_topbar_names_the_session_and_its_short_id(tmp_path):
+    recs = [
+        _u("go", "2026-01-01T00:00:00Z"),
+        {"type": "custom-title", "customTitle": "Fix the <reel> chips"},
+        # Claude Code keeps titling after a /rename; the rename still wins.
+        {"type": "ai-title", "aiTitle": "Investigate chip labels"},
+    ]
+    reel = extract(_write(tmp_path, recs))
+    assert reel["meta"]["name"] == "Fix the <reel> chips"
+    html = render(curate(reel))
+    assert (
+        '<span class="ident" title="sess1234-abcd-0000" data-title="claude-reel — Fix the &lt;reel&gt; chips">'
+        '<span class="nm">Fix the &lt;reel&gt; chips'
+        "</span>&nbsp;·&nbsp;sess1234</span>" in html
+    )
+    assert "<title>claude-reel — Fix the &lt;reel&gt; chips</title>" in html
+
+
+def test_an_untitled_session_shows_its_short_id_alone(tmp_path):
+    html = render(curate(extract(_write(tmp_path, [_u("go", "2026-01-01T00:00:00Z")]))))
+    assert '<span class="ident" title="sess1234-abcd-0000"' in html
+    # No name, so the title falls back to the project and the topbar shows the id alone.
+    assert re.search(r'data-title="claude-reel — [^"]*">sess1234</span>', html)

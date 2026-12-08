@@ -466,6 +466,7 @@ def extract(path: Path, context: bool = True, subagents: str = "none") -> dict:
     usage_in = usage_out = 0
     first_ts = last_ts = None
     model = cwd = branch = session_id = None
+    custom_title = ai_title = None
     pool = _subagent_pool(path)
     by_tool = {p["meta"]["toolUseId"]: aid for aid, p in pool.items() if p["meta"].get("toolUseId")}
     brief = subagents == "brief"
@@ -496,6 +497,12 @@ def extract(path: Path, context: bool = True, subagents: str = "none") -> dict:
         branch = obj.get("gitBranch") or branch
         session_id = obj.get("sessionId") or session_id
         otype = obj.get("type")
+        # The session's name, as claude-ls's session_name reads it: the latest
+        # /rename wins over Claude Code's own title, whichever was written last.
+        if otype == "custom-title" and obj.get("customTitle"):
+            custom_title = str(obj["customTitle"])
+        elif otype == "ai-title" and obj.get("aiTitle"):
+            ai_title = str(obj["aiTitle"])
 
         if brief:
             for aid in _launched_ids(obj, pool):
@@ -627,6 +634,7 @@ def extract(path: Path, context: bool = True, subagents: str = "none") -> dict:
 
     meta = {
         "session_id": session_id or path.stem,
+        "name": custom_title or ai_title,
         "project": _base(cwd),
         "cwd": cwd,
         "branch": branch,
