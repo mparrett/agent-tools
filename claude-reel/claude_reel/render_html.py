@@ -905,6 +905,8 @@ LIVE_JS = """
     d.changed.forEach(function (c){ swap(c.i, c.html); });
     while (reel.children.length > d.count) reel.removeChild(reel.lastElementChild);
     document.getElementById('sess').innerHTML = d.session;
+    var titled = document.querySelector('#sess [data-title]');
+    if (titled) document.title = titled.dataset.title;
     nav.sync();
     if (follow && d.changed.length) {
       nav.go(nav.last());
@@ -1319,7 +1321,15 @@ def _who_html(meta) -> str:
     # Only the name truncates; the id is what tells two sessions apart.
     name = meta.get("name")
     nm = f'<span class="nm">{_esc(name)}</span>&nbsp;·&nbsp;' if name else ""
-    return f'<span class="ident" title="{_esc(sid)}">{nm}{_esc(sid[:8])}</span>'
+    # data-title carries the page title, so live mode can retitle the tab after a /rename.
+    return (
+        f'<span class="ident" title="{_esc(sid)}" data-title="{_esc(_page_title(meta))}">'
+        f"{nm}{_esc(sid[:8])}</span>"
+    )
+
+
+def _page_title(meta) -> str:
+    return f"claude-reel — {meta.get('name') or meta.get('project') or 'recap'}"
 
 
 def _agenda_html(deck, credits_slide: int | None = None) -> str:
@@ -1439,7 +1449,7 @@ def render(
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>claude-reel — {_esc(meta.get("name") or meta.get("project") or "recap")}</title>
+<title>{_esc(_page_title(meta))}</title>
 <script>{THEME_HEAD_JS}</script>
 <style>{THEME_CSS}{CSS}</style>
 </head><body>
