@@ -45,6 +45,8 @@ body {
 .brand .tag { color: var(--muted); font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; }
 .session { display: flex; gap: 18px; font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
 .session .t { color: var(--cyan); }
+.session .ident { display: flex; min-width: 0; white-space: nowrap; }
+.session .ident .nm { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px){ .session { display: none; } }
 a.tag.home { text-decoration: none; color: var(--cyan); white-space: nowrap; }
 .tools { display: flex; align-items: center; white-space: nowrap; }
@@ -1308,6 +1310,18 @@ def _castline_html(deck, credits_slide: int | None) -> str:
     return f'<p class="castline">{" · ".join(bits)} <a href="#s{credits_slide}">→ credits</a></p>'
 
 
+def _who_html(meta) -> str:
+    """Which session this is: its name, if it has one, and the short id, full id on
+    hover. Two decks of one project otherwise read the same in the topbar."""
+    sid = meta.get("session_id") or ""
+    if not sid:
+        return ""
+    # Only the name truncates; the id is what tells two sessions apart.
+    name = meta.get("name")
+    nm = f'<span class="nm">{_esc(name)}</span>&nbsp;·&nbsp;' if name else ""
+    return f'<span class="ident" title="{_esc(sid)}">{nm}{_esc(sid[:8])}</span>'
+
+
 def _agenda_html(deck, credits_slide: int | None = None) -> str:
     meta = deck["meta"]
     n = len(deck["slides"])
@@ -1369,7 +1383,8 @@ def render_parts(deck: dict, img=None, lazy=None) -> tuple[list, str]:
         f"<span>{_esc(meta.get('project') or 'session')}"
         + (f" · {_esc(meta['branch'])}" if meta.get("branch") else "")
         + "</span>"
-        f"<span>{total} beat{'s' if total != 1 else ''}</span>"
+        + _who_html(meta)
+        + f"<span>{total} beat{'s' if total != 1 else ''}</span>"
         + (f'<span class="t">{_esc(span)}</span>' if span else "")
     )
     return slides_html, session_meta
@@ -1424,7 +1439,7 @@ def render(
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>claude-reel — {_esc(meta.get("project") or "recap")}</title>
+<title>claude-reel — {_esc(meta.get("name") or meta.get("project") or "recap")}</title>
 <script>{THEME_HEAD_JS}</script>
 <style>{THEME_CSS}{CSS}</style>
 </head><body>
