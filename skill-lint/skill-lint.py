@@ -1,5 +1,6 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
+# requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6"]
 # [tool.uv]
 # exclude-newer = "2026-12-01T00:00:00Z"

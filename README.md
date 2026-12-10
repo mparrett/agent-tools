@@ -123,8 +123,8 @@ python-preference = "only-system"
 python-downloads = "never"
 ```
 
-The scripts need Python 3.11 or newer. If no installed Python qualifies, uv says
-so and stops rather than downloading one.
+Every script declares the oldest Python it runs on, 3.11 for most of them. If no
+installed Python qualifies, uv says so and stops rather than downloading one.
 
 Dependencies are pinned the other way round: every script resolves them as of
 one cutoff date (`exclude-newer`), so a package release published after it never
