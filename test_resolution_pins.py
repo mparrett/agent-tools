@@ -1,5 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
+# requires-python = ">=3.11"
 # dependencies = ["pytest"]
 # [tool.uv]
 # exclude-newer = "2026-12-01T00:00:00Z"
@@ -77,6 +78,14 @@ def test_one_cutoff_for_the_whole_repo():
     # uv refuses script metadata whose cutoff doesn't parse, which would stop
     # every script, hooks included; agreeing on a bad date is no comfort.
     datetime.fromisoformat(dates.pop().replace("Z", "+00:00"))
+
+
+def test_every_script_declares_the_python_it_needs():
+    # The README tells users to keep uv on installed Pythons. A script with no
+    # floor then runs on whatever uv finds first, and fails partway through on
+    # one too old instead of uv refusing up front.
+    missing = [str(p.relative_to(ROOT)) for p in _scripts() if "requires-python" not in _block(p)]
+    assert missing == []
 
 
 def test_the_census_is_not_empty():
