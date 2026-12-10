@@ -605,8 +605,12 @@ bump-resolution DATE:
     #!/usr/bin/env bash
     set -euo pipefail
     date={{ quote(DATE) }}
-    if ! [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-        echo "bump-resolution: want YYYY-MM-DD, got '$date'" >&2
+    # A real calendar date, and not a future one: uv refuses metadata with a date
+    # like 2027-02-30, which would stop every script here, and a cutoff past today
+    # pins nothing yet.
+    if ! [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+        || ! python3 -c 'import datetime, sys; sys.exit(datetime.date.fromisoformat(sys.argv[1]) > datetime.date.today())' "$date"; then
+        echo "bump-resolution: want a real YYYY-MM-DD no later than today, got '$date'" >&2
         exit 2
     fi
     # Anchored to metadata lines: the guard test's own regex holds the same words.

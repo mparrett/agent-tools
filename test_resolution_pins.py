@@ -19,6 +19,7 @@ bump is a single deliberate change: `just bump-resolution <date>`.
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,9 @@ def test_every_script_and_package_carries_a_cutoff():
 def test_one_cutoff_for_the_whole_repo():
     dates = {d for found in _pinned().values() for d in found}
     assert len(dates) == 1, dates
+    # uv refuses script metadata whose cutoff doesn't parse, which would stop
+    # every script, hooks included; agreeing on a bad date is no comfort.
+    datetime.fromisoformat(dates.pop().replace("Z", "+00:00"))
 
 
 def test_the_census_is_not_empty():
