@@ -109,6 +109,27 @@ On macOS, `just install-finder-app` additionally builds an app bundle that hands
 unrelated command, is reported and left alone. `unlink` is the same rule in
 reverse — it removes a symlink only when it points into this clone.
 
+### Recommended: run on a Python you installed
+
+By default, uv downloads its own Python into your home directory when it can't
+find one it likes, and runs the scripts on that. Endpoint security tools tend to
+flag the pattern (an interpreter in a user-writable directory, fetched at run
+time), and it is one more binary nobody chose to install. To make uv use only
+the Pythons already on your machine, such as Homebrew's or your distribution's,
+put this in `~/.config/uv/uv.toml`:
+
+```toml
+python-preference = "only-system"
+python-downloads = "never"
+```
+
+The scripts need Python 3.11 or newer. If no installed Python qualifies, uv says
+so and stops rather than downloading one.
+
+Dependencies are pinned the other way round: every script resolves them as of
+one cutoff date (`exclude-newer`), so a package release published after it never
+runs here unreviewed.
+
 ## Skills
 
 `claude-code-skills/` holds Claude Code skills; symlink them into
