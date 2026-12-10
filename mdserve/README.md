@@ -70,7 +70,9 @@ uv run mdserve/mdserve.py --export-md-inline path/to/file.md > output.md
 2. Converts each file to a self-contained HTML page with navigation data baked in
 3. Generates an index page with search and file type filters
 4. Copies relative images referenced in markdown to the serve directory
-5. Serves everything via Python's `http.server` on `localhost:8037`
+5. Serves everything via Python's `http.server` on `127.0.0.1:8037`. Only this machine
+   can connect; pass a host as the third argument (`mdserve docs/ 8037 0.0.0.0`) to
+   serve the whole network, which has no authentication.
 6. Cleans up the temp directory on exit (unless `--no-cleanup`)
 
 The pill in the bottom-right corner cycles the theme **auto → light → dark** (auto follows your OS). The choice is saved in the browser and, on file pages, swaps the highlight.js stylesheet to match.

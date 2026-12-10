@@ -649,3 +649,14 @@ def test_parse_flexible_args_rejects_port_first_ordering(monkeypatch, tmp_path):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+def test_the_server_listens_on_loopback_unless_told_otherwise(tmp_path, capsys):
+    # Every file under the directory is served without authentication, so the
+    # default must not reach the network.
+    assert mdserve.parse_flexible_args([str(tmp_path)]).host == "127.0.0.1"
+    assert mdserve.parse_flexible_args([str(tmp_path), "9001", "0.0.0.0"]).host == "0.0.0.0"
+    mdserve.warn_if_exposed("127.0.0.1")
+    assert capsys.readouterr().out == ""
+    mdserve.warn_if_exposed("0.0.0.0")
+    assert "anyone who can reach this machine" in capsys.readouterr().out

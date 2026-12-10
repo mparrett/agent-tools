@@ -1458,6 +1458,7 @@ Examples:
   %(prog)s                                    # Serve current directory
   %(prog)s docs/                             # Serve docs directory
   %(prog)s --no-browser . 8080               # Custom port, no browser
+  %(prog)s docs/ 8037 0.0.0.0                # Reachable from other machines too
   %(prog)s --exclude drafts --exclude temp   # Exclude specific patterns
   %(prog)s --include docs --include README   # Only serve matching files
   %(prog)s --include 'team-*'               # Only serve team-prefixed files
@@ -1480,7 +1481,11 @@ Keyboard shortcuts:
         "port", nargs="?", type=int, default=8037, help="Port to serve on (default: 8037)"
     )
     parser.add_argument(
-        "host", nargs="?", type=str, default="0.0.0.0", help="Host to listen on (default 0.0.0.0)"
+        "host",
+        nargs="?",
+        type=str,
+        default="127.0.0.1",
+        help="Host to listen on (default 127.0.0.1; 0.0.0.0 serves the files to your whole network)",
     )
 
     # Options
@@ -1703,6 +1708,13 @@ def serve_single_file(file_path: str, host: str, port: int, open_browser_flag: b
             sys.exit(1)
 
 
+def warn_if_exposed(host: str) -> None:
+    """Say so when the server is reachable beyond this machine. It serves every file
+    under the directory to anyone who can connect, with no authentication."""
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"⚠️  Listening on {host}: anyone who can reach this machine can read these files")
+
+
 def main():
     """Main entry point."""
     # Parse arguments with flexible order support
@@ -1723,6 +1735,8 @@ def main():
         print("❌ Error: Cannot use both --include and --exclude options together")
         print("💡 Use --include for allowlist mode OR --exclude for blocklist mode, not both")
         sys.exit(1)
+
+    warn_if_exposed(args.host)
 
     # Single file mode: serve just one file
     if os.path.isfile(args.directory):
