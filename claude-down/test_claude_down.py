@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for claude-down. Run via `uv run claude-down/test_claude_down.py` (or `just test`).
 

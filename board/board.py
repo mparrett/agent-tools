@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pyyaml"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """A work board kept as markdown cards on a git branch that is never merged.
 

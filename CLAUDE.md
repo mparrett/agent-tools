@@ -199,6 +199,11 @@ The tags are local to the machine and pruned to the newest 20.
 ## Conventions
 
 - Never mix formatting with feature work; `just fix` / `just fmt` get their own commit.
+- Every uv script and package resolves as of one date (`exclude-newer`), so a release
+  uploaded after it never runs here unreviewed — several scripts run from hooks
+  nobody watches. A new script copies the `[tool.uv]` block from any other; the
+  `test_resolution_pins.py` suite fails without it. Move the date with
+  `just bump-resolution YYYY-MM-DD`, in its own commit.
 - `aislop-dev scan` is advisory here. Its comment rules ("trivial restating comment",
   "narrative comment block") conflict with this codebase's deliberate WHY-comments —
   do not run `aislop fix` unattended.

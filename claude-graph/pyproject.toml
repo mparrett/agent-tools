@@ -18,3 +18,6 @@ packages = ["claude_graph"]
 
 [dependency-groups]
 dev = ["pytest"]
+
+[tool.uv]
+exclude-newer = "2026-12-01T00:00:00Z"

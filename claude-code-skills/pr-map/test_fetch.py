@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Unit tests for the offline parts of scripts/fetch.py. Run via
 `uv run --with pytest claude-code-skills/pr-map/test_fetch.py` (or `just test`).

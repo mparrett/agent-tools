@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # dependencies = ["pyyaml>=6"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Check a SKILL.md against the contract the harness and Claude actually apply.
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest", "playwright"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Layout tests for template.html. Run via
 `uv run --with pytest --with playwright claude-code-skills/pr-map/test_template.py`
