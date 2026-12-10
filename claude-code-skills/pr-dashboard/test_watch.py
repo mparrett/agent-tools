@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest", "rich"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for watch.py. Run via `uv run claude-code-skills/pr-dashboard/test_watch.py`
 (or `just test`).

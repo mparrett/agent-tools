@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for render.py: the since-last-scan diff, the snapshot it keeps, and the island."""
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.11"
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Follow one Claude Code session live: its turns or /loop ticks, the tools it
 calls, and the subagents it spawns, with each subagent's own tool calls inline."""

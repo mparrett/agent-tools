@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["rich"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Render claude-graph's timeline + scan + seed views over SYNTHETIC data — a showcase
 that needs no real session store (and leaks nothing). Handy for docs/screenshots and for

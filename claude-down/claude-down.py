@@ -2,6 +2,8 @@
 # /// script
 # requires-python = ">=3.10"
 # dependencies = []
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """claude-down — stop every Claude Code background session, gracefully, before a reboot.
 

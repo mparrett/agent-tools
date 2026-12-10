@@ -2,6 +2,8 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["pytest", "mistune>=3.0.0"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for mdfeed (viewer) and mdfeed_write (PostToolUse hook).
 

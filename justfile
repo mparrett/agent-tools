@@ -250,6 +250,7 @@ test:
     uv run skill-lint/test_skill_lint.py
     uv run board/test_board.py
     uv run test_install_recipes.py
+    uv run test_resolution_pins.py
 
 # Copy claude-graph's canonical timeline kit into workstream (a test fails on drift)
 sync-timeline-kit:
@@ -595,3 +596,23 @@ stale:
 # Render the claude-graph demo (synthetic data); pass --svg PATH to export
 graph-demo *args:
     uv run claude-graph/tools/demo.py {{args}}
+
+# Move every script's and package's dependency cutoff to DATE (YYYY-MM-DD), e.g.
+# `just bump-resolution 2027-01-15`. The cutoff is what keeps a fresh resolve from
+# taking a release uploaded after it; bump it on purpose, in its own commit, after
+# checking what the new window lets in.
+bump-resolution DATE:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    date={{ quote(DATE) }}
+    if ! [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+        echo "bump-resolution: want YYYY-MM-DD, got '$date'" >&2
+        exit 2
+    fi
+    # Anchored to metadata lines: the guard test's own regex holds the same words.
+    # bin/ holds tracked symlinks to the scripts, and perl -i would replace each
+    # link with a copy, so only regular files are edited.
+    git ls-files -z | xargs -0 grep -l --null -E '^(# )?exclude-newer = "' \
+        | while IFS= read -r -d '' f; do [ -L "$f" ] || printf '%s\0' "$f"; done \
+        | xargs -0 perl -pi -e "s/^((?:# )?exclude-newer = )\"[^\"]+\"/\$1\"${date}T00:00:00Z\"/"
+    uv run test_resolution_pins.py

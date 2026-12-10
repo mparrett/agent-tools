@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest", "pyyaml>=6"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for skill-lint. Run via `uv run skill-lint/test_skill_lint.py` (or `just test`).
 

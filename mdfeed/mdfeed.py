@@ -4,6 +4,8 @@
 # dependencies = [
 #     "mistune>=3.0.0",
 # ]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """mdfeed — live viewer for .md files written/edited by Claude.
 

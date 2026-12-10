@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for collect.sh. Run via `uv run claude-code-skills/pr-dashboard/test_collect.py`
 (or `just test`).

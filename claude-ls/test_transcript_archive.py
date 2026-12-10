@@ -1,6 +1,8 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # dependencies = ["pytest", "rich", "blessed", "zstandard; python_version < '3.14'"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 """Tests for reading transcript stubs and zstd archives. All data is synthetic.
 
