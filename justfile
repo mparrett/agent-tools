@@ -597,6 +597,18 @@ stale:
 graph-demo *args:
     uv run claude-graph/tools/demo.py {{args}}
 
+# install the Chromium build the browser suites need (CI runs this). The suites
+# resolve playwright as of the repo's exclude-newer cutoff, and each playwright
+# release expects its own browser build, so an unpinned install fetches the build
+# for whatever playwright is newest and the suites can't find theirs. The cutoff
+# is read from a pinned file; test_resolution_pins keeps every pin the same date.
+browsers *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cutoff=$(sed -n 's/^# exclude-newer = "\(.*\)"$/\1/p' test_resolution_pins.py)
+    [ -n "$cutoff" ] || { echo "browsers: no exclude-newer cutoff in test_resolution_pins.py" >&2; exit 1; }
+    uv run --no-project --exclude-newer "$cutoff" --with playwright playwright install {{ARGS}} chromium
+
 # Move every script's and package's dependency cutoff to DATE (YYYY-MM-DD), e.g.
 # `just bump-resolution 2027-01-15`. The cutoff is what keeps a fresh resolve from
 # taking a release uploaded after it; bump it on purpose, in its own commit, after
