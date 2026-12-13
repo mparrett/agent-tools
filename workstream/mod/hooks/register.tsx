@@ -204,6 +204,7 @@ function kick($: EngineInterface, withFrontier: boolean): Promise<void> {
 
 export const register: Register = (on, options) => {
   mode = badgeMode(options.badge)
+  const openAtStart = options.openPane !== false
   // A reload drops the panes' renders; the next one says where the pane is.
   seat = null
 
@@ -220,9 +221,10 @@ export const register: Register = (on, options) => {
     // Not awaited: the first prompt need not wait on the store.
     void kick($, false).then(async () => {
       const { attached } = await read($, view)
-      // Opened unasked only for an attached session; the surface seats an
-      // unasked pane only where it fits beside the transcript.
-      if (attached?.length) {
+      // Opened unasked only for an attached session, and only while openPane
+      // is on; the surface seats an unasked pane only where it fits beside
+      // the transcript.
+      if (attached?.length && openAtStart) {
         await $.ui.open({ id: PANE, title: 'Workstream' })
         void kick($, true)
       }

@@ -73,6 +73,38 @@ test('the badge option falls back to the status line', () => {
   expect(badgeMode('bogus')).toBe('status')
 })
 
+test('with openPane off an attached session gets its badge but no pane until asked', { options: { openPane: false } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const statuses: (string | undefined)[] = []
+  let opened = 0
+  on('session.id', () => ({ value: '5d5c9a2e-6027-4916-bd97-eebadc8905d2' }))
+  on('process.run', (_, e) => {
+    const stdout = e.argv.includes('ls') ? LS.replace(',{"id":"ffff0000eeee1111","name":null}', '') : FRONTIER
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('ui.status', (_, e) => {
+    statuses.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.open', () => {
+    opened += 1
+    return { value: { isPlaced: true } }
+  })
+  on('ui.panes', () => ({ value: [] }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(statuses).toContain('demo (helping)')
+  expect(opened).toBe(0)
+  // /workstream still opens it
+  await $.command.run({ command: 'workstream', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  expect(opened).toBe(1)
+  // the open starts a refresh; let it land before the test ends
+  await clock.settle()
+})
+
 test('the badge says attached with a role, none, or unknown', () => {
   expect(
     badgeText(

@@ -11,6 +11,13 @@
       "required": false,
       "default": "status",
       "options": ["status", "band", "off"]
+    },
+    "openPane": {
+      "type": "boolean",
+      "title": "Open the pane at start",
+      "description": "On (default): the pane opens by itself when a session starts attached to a workstream. Off: it opens only on /workstream; the badge and hooks still work.",
+      "required": false,
+      "default": true
     }
   }
 }
