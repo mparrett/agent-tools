@@ -5,6 +5,10 @@
 # version than the gate. Bump deliberately, in its own commit.
 worktree_root := env_var("HOME") / "projects-new/worktrees"
 ruff := "ruff@0.16.3"
+# the repo's exclude-newer cutoff, read from a pinned file; test_resolution_pins
+# keeps every pin the same date. For what runs without a pin of its own: the
+# browser install, and preview-diff's suite, which has no pyproject or script block
+cutoff := `sed -n 's/^# exclude-newer = "\(.*\)"$/\1/p' test_resolution_pins.py`
 # The read-only clone that skills and tools load from. REPOS_RO is the directory
 # holding every such clone, so one variable covers all of them.
 ro := env("REPOS_RO", home_directory() / "repos-read-only") / "agent-tools"
@@ -246,7 +250,7 @@ test:
     uv run --with pytest claude-code-skills/pr-map/test_build.py
     uv run --with pytest claude-code-skills/pr-map/test_fetch.py
     uv run --with pytest --with playwright claude-code-skills/pr-map/test_template.py
-    uv run --with pytest --with playwright --directory preview-diff pytest -q
+    uv run --exclude-newer {{ quote(cutoff) }} --with pytest --with playwright --directory preview-diff pytest -q
     uv run skill-lint/test_skill_lint.py
     uv run board/test_board.py
     uv run test_install_recipes.py
@@ -596,6 +600,17 @@ stale:
 # Render the claude-graph demo (synthetic data); pass --svg PATH to export
 graph-demo *args:
     uv run claude-graph/tools/demo.py {{args}}
+
+# install the Chromium build the browser suites need (CI runs this). The suites
+# resolve playwright as of the repo's exclude-newer cutoff, and each playwright
+# release expects its own browser build, so an unpinned install fetches the build
+# for whatever playwright is newest and the suites can't find theirs.
+browsers *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cutoff={{ quote(cutoff) }}
+    [ -n "$cutoff" ] || { echo "browsers: no exclude-newer cutoff in test_resolution_pins.py" >&2; exit 1; }
+    uv run --no-project --exclude-newer "$cutoff" --with playwright playwright install {{ARGS}} chromium
 
 # Move every script's and package's dependency cutoff to DATE (YYYY-MM-DD), e.g.
 # `just bump-resolution 2027-01-15`. The cutoff is what keeps a fresh resolve from

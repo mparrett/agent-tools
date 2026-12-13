@@ -37,12 +37,14 @@ jobs:
 
       # htmldiff and preview-diff drive a real headless browser. The binary
       # lives outside the uv cache and a bare runner has neither it nor the
-      # shared libraries it links against, so install both up front. Not
-      # cached on purpose: the suites resolve playwright unpinned, and a
-      # browser build cached against an older library version fails in a way
-      # that reads as a test bug.
+      # shared libraries it links against, so install both up front. `just
+      # browsers` resolves playwright at the repo's exclude-newer cutoff, as
+      # the suites do: an unpinned install fetched the build for a newer
+      # playwright, and every browser suite failed to launch. Not cached on
+      # purpose: a browser build cached against another library version fails
+      # in a way that reads as a test bug.
       - name: Install Chromium for the browser suites
-        run: uv run --with playwright playwright install --with-deps chromium
+        run: just browsers --with-deps
 
       - run: just test
 
