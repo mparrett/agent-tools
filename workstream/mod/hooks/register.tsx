@@ -204,7 +204,8 @@ function kick($: EngineInterface, withFrontier: boolean): Promise<void> {
 
 export const register: Register = (on, options) => {
   mode = badgeMode(options.badge)
-  const openAtStart = options.openPane !== false
+  // Opt-in: a pane that opens unasked takes room from sessions that never look at it
+  const openAtStart = options.openPane === true
   // A reload drops the panes' renders; the next one says where the pane is.
   seat = null
 

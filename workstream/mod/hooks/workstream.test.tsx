@@ -73,7 +73,7 @@ test('the badge option falls back to the status line', () => {
   expect(badgeMode('bogus')).toBe('status')
 })
 
-test('with openPane off an attached session gets its badge but no pane until asked', { options: { openPane: false } }, async ($, on) => {
+test('by default an attached session gets its badge but no pane until asked', async ($, on) => {
   const clock = mock.clock(on)
   const statuses: (string | undefined)[] = []
   let opened = 0
@@ -184,7 +184,7 @@ const PANE = {
   },
 } as const
 
-test('an attached session gets the badge and a pane with its frontier', async ($, on) => {
+test('with openPane on an attached session gets the badge and a pane with its frontier', { options: { openPane: true } }, async ($, on) => {
   const clock = mock.clock(on)
   const statuses: (string | undefined)[] = []
   let opened = 0
@@ -287,7 +287,7 @@ function rowOf(n: Node, key: string): Node | undefined {
   return n.type === 'Box' && n.props?.flexDirection === 'row' && holds(n, key) ? n : undefined
 }
 
-test('drawn inline the pane stands in for the badge; docked or closed the badge is back', async ($, on) => {
+test('drawn inline the pane stands in for the badge; docked or closed the badge is back', { options: { openPane: true } }, async ($, on) => {
   const clock = mock.clock(on)
   const statuses: (string | undefined)[] = []
   on('session.id', () => ({ value: 'sid' }))
@@ -377,7 +377,7 @@ test('refresh pressed during a badge-only refresh still reads the frontier', asy
   await ui.unmount()
 })
 
-test('one failed frontier keeps the last good list', async ($, on) => {
+test('one failed frontier keeps the last good list', { options: { openPane: true } }, async ($, on) => {
   const clock = mock.clock(on)
   let failB = false
   on('session.id', () => ({ value: 'sid' }))
@@ -466,7 +466,7 @@ test('the band says nothing when attached to none', { options: { badge: 'band' }
   await ui.unmount()
 })
 
-test('the band steps aside while the pane is drawn inline listing the workstreams', { options: { badge: 'band' } }, async ($, on) => {
+test('the band steps aside while the pane is drawn inline listing the workstreams', { options: { badge: 'band', openPane: true } }, async ($, on) => {
   const clock = mock.clock(on)
   let isDrawn = true
   on('session.id', () => ({ value: SID }))
