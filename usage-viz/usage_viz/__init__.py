@@ -15,6 +15,7 @@ under daily/ and codex/, each page beside the JSON it was built from. When that
 directory is inside a git repo, the new files are committed there (and only
 those files); --no-commit skips it.
 """
+
 import argparse
 import datetime as dt
 import json
@@ -48,7 +49,12 @@ LOCAL_TZ = dt.datetime.now().astimezone().tzinfo
 
 
 def out_dir(arg, kind):
-    d = Path(arg or os.environ.get("USAGE_VIZ_DIR") or Path.home() / ".local/share/usage-viz").expanduser() / kind
+    d = (
+        Path(
+            arg or os.environ.get("USAGE_VIZ_DIR") or Path.home() / ".local/share/usage-viz"
+        ).expanduser()
+        / kind
+    )
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -72,8 +78,12 @@ def commit(paths, message, args):
         print("unchanged; nothing to commit", file=sys.stderr)
         return
     subprocess.run([*git, "commit", "-q", "-m", message, "--", *names], check=True)
-    out = subprocess.run([*git, "log", "-1", "--format=%h"], capture_output=True, text=True).stdout.strip()
-    top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(
+        [*git, "log", "-1", "--format=%h"], capture_output=True, text=True
+    ).stdout.strip()
+    top = subprocess.run(
+        [*git, "rev-parse", "--show-toplevel"], capture_output=True, text=True
+    ).stdout.strip()
     print(f"committed {out} in {top}", file=sys.stderr)
 
 
@@ -121,16 +131,24 @@ def project_labels():
     if not root.is_dir():
         # No repo layout to fold into: every project keeps its own folder label.
         return sanitize(root) + "-", []
-    names = [d.name for d in root.iterdir() if d.is_dir() and d.name not in ("worktrees", "3p", "read-only-clones")]
-    names += [f"3p-{d.name}" for d in (root / "3p").iterdir() if d.is_dir()] if (root / "3p").is_dir() else []
+    names = [
+        d.name
+        for d in root.iterdir()
+        if d.is_dir() and d.name not in ("worktrees", "3p", "read-only-clones")
+    ]
+    names += (
+        [f"3p-{d.name}" for d in (root / "3p").iterdir() if d.is_dir()]
+        if (root / "3p").is_dir()
+        else []
+    )
     return sanitize(root) + "-", sorted({sanitize(n) for n in names}, key=len, reverse=True)
 
 
 def project_label(folder, prefix, known):
     if not folder.startswith(prefix):
         home = sanitize(Path.home()) + "-"
-        return "~/" + folder[len(home):] if folder.startswith(home) else folder
-    rest = folder[len(prefix):]
+        return "~/" + folder[len(home) :] if folder.startswith(home) else folder
+    rest = folder[len(prefix) :]
     rest = rest.removeprefix("worktrees-").split("-wt-")[0]
     return next((k for k in known if rest == k or rest.startswith(k + "-")), rest)
 
@@ -147,7 +165,10 @@ def claude_transcripts():
     if not CLAUDE_ARCHIVE.is_dir():
         return
     if not _ts.zstd_available():
-        print("usage-viz: archived transcripts skipped (reading them needs Python 3.14+ or `zstandard`)", file=sys.stderr)
+        print(
+            "usage-viz: archived transcripts skipped (reading them needs Python 3.14+ or `zstandard`)",
+            file=sys.stderr,
+        )
         return
     for f in CLAUDE_ARCHIVE.rglob("*.jsonl.zst"):
         yield CLAUDE_ARCHIVE, f
@@ -183,7 +204,12 @@ def scan_claude(requests):
                     day = local_date(d["timestamp"])
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
-                if is_req and d.get("type") == "assistant" and isinstance(msg, dict) and msg.get("usage"):
+                if (
+                    is_req
+                    and d.get("type") == "assistant"
+                    and isinstance(msg, dict)
+                    and msg.get("usage")
+                ):
                     key = (msg.get("id"), d.get("requestId"))
                     model = msg.get("model")
                     if key not in seen_msgs and model and not model.startswith("<"):
@@ -192,7 +218,12 @@ def scan_claude(requests):
                         by_project[day][project] += 1
                 content = msg.get("content") if isinstance(msg, dict) else None
                 for b in content if is_wake and isinstance(content, list) else []:
-                    if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in ("ScheduleWakeup", "CronCreate") and b["id"] not in seen_tools:
+                    if (
+                        isinstance(b, dict)
+                        and b.get("type") == "tool_use"
+                        and b.get("name") in ("ScheduleWakeup", "CronCreate")
+                        and b["id"] not in seen_tools
+                    ):
                         seen_tools.add(b["id"])
                         wake[day] += 1
     return wake, by_model, by_project, labels
@@ -214,7 +245,9 @@ def scan_codex():
                 elif b'"token_count"' in line:
                     try:
                         d = json.loads(line)
-                        total = ((d["payload"].get("info") or {}).get("total_token_usage") or {}).get("total_tokens") or 0
+                        total = (
+                            (d["payload"].get("info") or {}).get("total_token_usage") or {}
+                        ).get("total_tokens") or 0
                         day = local_date(d["timestamp"])
                     except (ValueError, KeyError, TypeError, AttributeError):
                         continue
@@ -238,7 +271,10 @@ def by_model(day, requests):
     for m in day["modelBreakdowns"]:
         e = out[pretty_model(m["modelName"])]
         e["cost"] += m["cost"]
-        e["tokens"] += sum(m.get(k, 0) for k in ("cacheCreationTokens", "cacheReadTokens", "inputTokens", "outputTokens"))
+        e["tokens"] += sum(
+            m.get(k, 0)
+            for k in ("cacheCreationTokens", "cacheReadTokens", "inputTokens", "outputTokens")
+        )
     for model, n in requests.items():
         out[pretty_model(model)]["requests"] += n
     return {k: {**v, "cost": round(v["cost"], 2)} for k, v in out.items()}
@@ -272,24 +308,42 @@ def cmd_daily(args):
 
     rows = []
     for day in data["daily"]:
-        claude = sum(m.get("cacheCreationTokens", 0) + m.get("cacheReadTokens", 0) + m.get("inputTokens", 0) + m.get("outputTokens", 0)
-                     for m in day["modelBreakdowns"] if m["modelName"].startswith("claude"))
-        rows.append({
-            "date": day["period"],
-            "tokens": day["totalTokens"],
-            "claude": min(claude, day["totalTokens"]),
-            "cost": round(day["totalCost"], 2),
-            "cacheRead": day["cacheReadTokens"],
-            "wakeups": wake.get(day["period"], 0),
-            "models": [m["modelName"] for m in sorted(day["modelBreakdowns"], key=lambda m: -m["cost"])],
-            "claudeCost": {m["modelName"]: m["cost"] for m in day["modelBreakdowns"] if m["modelName"].startswith("claude")},
-            "input": day["inputTokens"],
-            "cacheWrite": day["cacheCreationTokens"],
-            "output": day["outputTokens"],
-        })
+        claude = sum(
+            m.get("cacheCreationTokens", 0)
+            + m.get("cacheReadTokens", 0)
+            + m.get("inputTokens", 0)
+            + m.get("outputTokens", 0)
+            for m in day["modelBreakdowns"]
+            if m["modelName"].startswith("claude")
+        )
+        rows.append(
+            {
+                "date": day["period"],
+                "tokens": day["totalTokens"],
+                "claude": min(claude, day["totalTokens"]),
+                "cost": round(day["totalCost"], 2),
+                "cacheRead": day["cacheReadTokens"],
+                "wakeups": wake.get(day["period"], 0),
+                "models": [
+                    m["modelName"] for m in sorted(day["modelBreakdowns"], key=lambda m: -m["cost"])
+                ],
+                "claudeCost": {
+                    m["modelName"]: m["cost"]
+                    for m in day["modelBreakdowns"]
+                    if m["modelName"].startswith("claude")
+                },
+                "input": day["inputTokens"],
+                "cacheWrite": day["cacheCreationTokens"],
+                "output": day["outputTokens"],
+            }
+        )
         if args.breakdown:
-            rows[-1]["byModel"] = by_model(day, claude_req[day["period"]] + codex_req[day["period"]])
-            rows[-1]["byProject"] = {k: {**v, "cost": round(v["cost"], 2)} for k, v in proj_day[day["period"]].items()}
+            rows[-1]["byModel"] = by_model(
+                day, claude_req[day["period"]] + codex_req[day["period"]]
+            )
+            rows[-1]["byProject"] = {
+                k: {**v, "cost": round(v["cost"], 2)} for k, v in proj_day[day["period"]].items()
+            }
 
     loop_start = next((r["date"] for r in rows if r["wakeups"] >= LOOP_MIN_WAKEUPS), None)
     # Mark when the Claude model carrying the most recent week's spend first appeared:
@@ -306,7 +360,13 @@ def cmd_daily(args):
     for r in rows:
         del r["claudeCost"]
 
-    payload = {"rows": rows, "loopStart": loop_start, "marker": marker, "generated": today, "breakdown": args.breakdown}
+    payload = {
+        "rows": rows,
+        "loopStart": loop_start,
+        "marker": marker,
+        "generated": today,
+        "breakdown": args.breakdown,
+    }
     path = render("daily.html", payload, d / f"ccusage-{today}.html")
     commit([path, *written], f"usage: daily {today}", args)
     finish(path, args)
@@ -314,7 +374,34 @@ def cmd_daily(args):
 
 # ---------------------------------------------------------------- codex
 
-INSPECT = {"cat", "sed", "head", "rg", "grep", "ls", "fd", "find", "wc", "nl", "jq", "diff", "less", "awk", "sort", "stat", "file", "tree", "pwd", "echo", "printf", "realpath", "cmp", "shasum", "md5", "du"}
+INSPECT = {
+    "cat",
+    "sed",
+    "head",
+    "rg",
+    "grep",
+    "ls",
+    "fd",
+    "find",
+    "wc",
+    "nl",
+    "jq",
+    "diff",
+    "less",
+    "awk",
+    "sort",
+    "stat",
+    "file",
+    "tree",
+    "pwd",
+    "echo",
+    "printf",
+    "realpath",
+    "cmp",
+    "shasum",
+    "md5",
+    "du",
+}
 VCS = {"git", "gh"}
 # Long runs poll their own background builds; tail/ps on a loop is waiting, not reading.
 WATCH = {"tail", "ps", "pgrep", "jobs", "lsof"}
@@ -351,7 +438,11 @@ def category(prog):
 
 
 def secs(duration):
-    return duration["secs"] + duration["nanos"] / 1e9 if isinstance(duration, dict) else float(duration or 0)
+    return (
+        duration["secs"] + duration["nanos"] / 1e9
+        if isinstance(duration, dict)
+        else float(duration or 0)
+    )
 
 
 def read_jsonl(path):
@@ -384,7 +475,9 @@ def find_rollout(args):
         tops = [f for f in hits if not session_meta(f).get("parent_thread_id")]
         return (tops or hits)[-1]
     folder = CODEX_SESSIONS / f"{day:%Y/%m/%d}"
-    tops = [f for f in folder.glob("rollout-*.jsonl") if not session_meta(f).get("parent_thread_id")]
+    tops = [
+        f for f in folder.glob("rollout-*.jsonl") if not session_meta(f).get("parent_thread_id")
+    ]
     if not tops:
         sys.exit(f"no top-level Codex sessions in {folder}")
     return max(tops, key=lambda f: f.stat().st_size)
@@ -405,21 +498,35 @@ def children(session_id, start):
 def rollout_usage(path):
     last = None
     for d in read_jsonl(path):
-        if d.get("payload", {}).get("type") == "token_count" and (d["payload"].get("info") or {}).get("total_token_usage"):
+        if d.get("payload", {}).get("type") == "token_count" and (
+            d["payload"].get("info") or {}
+        ).get("total_token_usage"):
             last = d["payload"]["info"]["total_token_usage"]
     return last or {}
 
 
 def parse_rollout(path):
-    s = {"prompts": [], "messages": [], "commands": [], "sleeps": [], "compactions": [], "tasks": [], "tokens": [], "limits": [], "models": Counter()}
+    s = {
+        "prompts": [],
+        "messages": [],
+        "commands": [],
+        "sleeps": [],
+        "compactions": [],
+        "tasks": [],
+        "tokens": [],
+        "limits": [],
+        "models": Counter(),
+    }
     task_open = {}
     for d in read_jsonl(path):
         t, typ, p = d.get("timestamp"), d.get("type"), d.get("payload") or {}
         if typ == "session_meta":
-            s["meta"] = {k: p.get(k) for k in ("id", "cwd", "originator", "cli_version", "timestamp")}
+            s["meta"] = {
+                k: p.get(k) for k in ("id", "cwd", "originator", "cli_version", "timestamp")
+            }
             s["meta"]["git"] = p.get("git")
         elif typ == "turn_context":
-            s["models"][f'{p.get("model")} · {p.get("effort") or "default"}'] += 1
+            s["models"][f"{p.get('model')} · {p.get('effort') or 'default'}"] += 1
             s.setdefault("tz", p.get("timezone"))
         elif typ == "compacted":
             s["compactions"].append(t)
@@ -428,31 +535,65 @@ def parse_rollout(path):
             if pt == "token_count" and p.get("info"):
                 info = p["info"]
                 tot, last = info.get("total_token_usage") or {}, info.get("last_token_usage") or {}
-                s["tokens"].append({"t": t, "total": tot.get("total_tokens", 0), "ctx": last.get("input_tokens", 0), "window": info.get("model_context_window") or 0})
+                s["tokens"].append(
+                    {
+                        "t": t,
+                        "total": tot.get("total_tokens", 0),
+                        "ctx": last.get("input_tokens", 0),
+                        "window": info.get("model_context_window") or 0,
+                    }
+                )
                 rl = p.get("rate_limits") or {}
                 if rl.get("primary"):
-                    s["limits"].append({"t": t, "p": rl["primary"].get("used_percent"), "s": (rl.get("secondary") or {}).get("used_percent")})
+                    s["limits"].append(
+                        {
+                            "t": t,
+                            "p": rl["primary"].get("used_percent"),
+                            "s": (rl.get("secondary") or {}).get("used_percent"),
+                        }
+                    )
                     s["plan"] = rl.get("plan_type")
             elif pt == "task_started":
                 task_open[p.get("turn_id")] = t
             elif pt == "task_complete":
-                s["tasks"].append({"start": task_open.pop(p.get("turn_id"), None), "end": t, "ms": p.get("duration_ms"),
-                                   "error": (p.get("error") or {}).get("message")})
+                s["tasks"].append(
+                    {
+                        "start": task_open.pop(p.get("turn_id"), None),
+                        "end": t,
+                        "ms": p.get("duration_ms"),
+                        "error": (p.get("error") or {}).get("message"),
+                    }
+                )
             elif pt == "item_completed":
                 it = p.get("item") or {}
                 kind = it.get("type")
                 if kind == "UserMessage":
-                    text = "\n".join(c.get("text", "") for c in it.get("content", []) if isinstance(c, dict))
+                    text = "\n".join(
+                        c.get("text", "") for c in it.get("content", []) if isinstance(c, dict)
+                    )
                     s["prompts"].append({"t": t, "text": text})
                 elif kind == "AgentMessage":
-                    text = it.get("text") or "\n".join(c.get("text", "") for c in it.get("content") or [] if isinstance(c, dict))
-                    s["messages"].append({"t": t, "text": text, "final": it.get("phase") == "final_answer"})
+                    text = it.get("text") or "\n".join(
+                        c.get("text", "") for c in it.get("content") or [] if isinstance(c, dict)
+                    )
+                    s["messages"].append(
+                        {"t": t, "text": text, "final": it.get("phase") == "final_answer"}
+                    )
                 elif kind == "CommandExecution":
                     cmd = it.get("command") or []
                     line = cmd[-1] if cmd else ""
                     prog = program(line)
-                    s["commands"].append({"t": t, "cmd": line[:400], "prog": prog, "cat": category(prog), "sec": round(secs(it.get("duration")), 2),
-                                          "exit": it.get("exit_code"), "status": it.get("status")})
+                    s["commands"].append(
+                        {
+                            "t": t,
+                            "cmd": line[:400],
+                            "prog": prog,
+                            "cat": category(prog),
+                            "sec": round(secs(it.get("duration")), 2),
+                            "exit": it.get("exit_code"),
+                            "status": it.get("status"),
+                        }
+                    )
                 elif kind == "Extension" and it.get("kind") == "clock.sleep":
                     s["sleeps"].append({"t": t, "ms": it.get("durationMs") or 0})
     for turn, start in task_open.items():
@@ -466,8 +607,10 @@ def cmd_codex(args):
     parent = session_meta(path).get("parent_thread_id")
     if parent:
         # A guardian/subagent rollout is already folded into its parent's report.
-        sys.exit(f"{path.name} is a {session_meta(path).get('thread_source') or 'side'} session of {parent}; "
-                 f"report on the parent instead: usage-viz codex --id {parent}")
+        sys.exit(
+            f"{path.name} is a {session_meta(path).get('thread_source') or 'side'} session of {parent}; "
+            f"report on the parent instead: usage-viz codex --id {parent}"
+        )
     d = out_dir(args.out_dir, "codex")
     s = parse_rollout(path)
     meta = s.get("meta") or {}
@@ -480,47 +623,80 @@ def cmd_codex(args):
     kids = []
     for f, m in children(meta.get("id"), start):
         u = rollout_usage(f)
-        kids.append({"file": f.stem, "kind": m.get("thread_source") or "subagent", "tokens": u.get("total_tokens", 0)})
+        kids.append(
+            {
+                "file": f.stem,
+                "kind": m.get("thread_source") or "subagent",
+                "tokens": u.get("total_tokens", 0),
+            }
+        )
 
     costs = {}
     if not args.no_cost:
         try:
-            for row in ccusage("codex", "session", "--since", f"{start:%Y%m%d}").get("sessions", []):
-                costs[row["sessionFile"]] = {"cost": row.get("costUSD"), "tokens": row.get("totalTokens"),
-                                             "cacheRead": row.get("cacheReadTokens"), "output": row.get("outputTokens"),
-                                             "reasoning": row.get("reasoningOutputTokens")}
+            for row in ccusage("codex", "session", "--since", f"{start:%Y%m%d}").get(
+                "sessions", []
+            ):
+                costs[row["sessionFile"]] = {
+                    "cost": row.get("costUSD"),
+                    "tokens": row.get("totalTokens"),
+                    "cacheRead": row.get("cacheReadTokens"),
+                    "output": row.get("outputTokens"),
+                    "reasoning": row.get("reasoningOutputTokens"),
+                }
         except SystemExit as e:
             print(f"warning: no cost data ({e})", file=sys.stderr)
     for k in kids:
         k["cost"] = (costs.get(k["file"]) or {}).get("cost")
 
-    payload = {"file": str(path), "session": s, "usage": costs.get(path.stem) or {}, "children": kids,
-               "generated": dt.datetime.now(LOCAL_TZ).isoformat(timespec="minutes")}
+    payload = {
+        "file": str(path),
+        "session": s,
+        "usage": costs.get(path.stem) or {},
+        "children": kids,
+        "generated": dt.datetime.now(LOCAL_TZ).isoformat(timespec="minutes"),
+    }
     # 13 characters covers the UUIDv7 millisecond timestamp; 8 repeat within a minute.
     sid = meta["id"][:13]
     stem = f"codex-{start}-{sid}"
     (d / f"{stem}.json").write_text(json.dumps(payload, indent=1))
     page = render("codex.html", payload, d / f"{stem}.html")
-    commit([page, d / f"{stem}.json"], f"usage: codex {start} {sid} ({Path(meta.get('cwd') or '?').name})", args)
+    commit(
+        [page, d / f"{stem}.json"],
+        f"usage: codex {start} {sid} ({Path(meta.get('cwd') or '?').name})",
+        args,
+    )
     finish(page, args)
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="usage-viz", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="usage-viz", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("daily", help="daily usage across agents, with /loop overlay")
-    p.add_argument("--breakdown", action="store_true", help="add per-model and per-project breakdowns (about doubles the run time)")
+    p.add_argument(
+        "--breakdown",
+        action="store_true",
+        help="add per-model and per-project breakdowns (about doubles the run time)",
+    )
     p.add_argument("--out-dir")
-    p.add_argument("--no-commit", action="store_true", help="don't commit into a git repo at the output dir")
+    p.add_argument(
+        "--no-commit", action="store_true", help="don't commit into a git repo at the output dir"
+    )
     p.add_argument("--open", action="store_true")
     p.set_defaults(fn=cmd_daily)
     p = sub.add_parser("codex", help="report on one Codex rollout")
     p.add_argument("rollout", nargs="?", help="path to a rollout-*.jsonl")
     p.add_argument("--id", help="session id prefix")
-    p.add_argument("--date", help="pick the largest top-level session from this day (default today)")
+    p.add_argument(
+        "--date", help="pick the largest top-level session from this day (default today)"
+    )
     p.add_argument("--no-cost", action="store_true", help="skip the ccusage cost lookup")
     p.add_argument("--out-dir")
-    p.add_argument("--no-commit", action="store_true", help="don't commit into a git repo at the output dir")
+    p.add_argument(
+        "--no-commit", action="store_true", help="don't commit into a git repo at the output dir"
+    )
     p.add_argument("--open", action="store_true")
     p.set_defaults(fn=cmd_codex)
     args = ap.parse_args()

@@ -184,19 +184,29 @@ def main() -> int:
     )
     parser.add_argument("old", nargs="?", help="file or URL for the Original side")
     parser.add_argument("new", nargs="?", help="file or URL for the Changed side")
-    parser.add_argument("-o", "--output", type=Path, help="write the page here instead of a temp file")
+    parser.add_argument(
+        "-o", "--output", type=Path, help="write the page here instead of a temp file"
+    )
     parser.add_argument("--no-open", action="store_true", help="write the page but don't open it")
 
     fetching = parser.add_argument_group("fetching")
     fetching.add_argument(
-        "-H", "--header", action="append", default=[], metavar="'Name: value'",
+        "-H",
+        "--header",
+        action="append",
+        default=[],
+        metavar="'Name: value'",
         help="extra request header; repeatable (use for cookies or auth)",
     )
-    fetching.add_argument("--user-agent", default=DEFAULT_USER_AGENT, help="override the User-Agent")
+    fetching.add_argument(
+        "--user-agent", default=DEFAULT_USER_AGENT, help="override the User-Agent"
+    )
     fetching.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, metavar="SECONDS")
     fetching.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, metavar="N")
     fetching.add_argument(
-        "-k", "--insecure", action="store_true",
+        "-k",
+        "--insecure",
+        action="store_true",
         help="skip TLS certificate checks (for staging hosts with self-signed certs)",
     )
     args = parser.parse_args()
