@@ -317,6 +317,13 @@ install-finder-app DIR="~/Applications" VIA="":
         echo "install-finder-app is macOS-only (osacompile, LaunchServices)" >&2
         exit 1
     fi
+    # Baked into the app's PATH: mdview's bin/ wrapper needs uv to build the
+    # clone's .venv on first use and to update it after a pull.
+    uv_bin="$(command -v uv || true)"
+    if [ -z "$uv_bin" ]; then
+        echo "uv is not on PATH; the droplet needs its directory baked in" >&2
+        exit 1
+    fi
     root="$(pwd)"
     dest={{ quote(DIR) }}  # see `link`
     dest="${dest/#\~/$HOME}"
@@ -346,7 +353,9 @@ install-finder-app DIR="~/Applications" VIA="":
     # Inside "${...}", bash 4.2 and older (macOS's /bin/bash is 3.2) keep the
     # inner quotes as literal characters.
     src="$(cat mdfeed/finder/open-in-mdfeed.applescript)"
+    uv_dir="$(dirname "$uv_bin")"
     src=${src//__MDVIEW__/"$via"}
+    src=${src//__PATH__/"$uv_dir"}
     printf '%s\n' "$src" > "$tmp/droplet.applescript"
     osacompile -o "$app" "$tmp/droplet.applescript"
     # osacompile declares the droplet a handler for "*" / "****", and Finder
@@ -495,11 +504,14 @@ sync:
         exit 1
     fi
     # bin/ runs the tools from .venv, so the pull is not live until this has
-    # run; a failure says so rather than passing as a sync.
-    if ! uv sync --locked --no-dev --quiet; then
+    # run; a failure says so rather than passing as a sync. --inexact keeps an
+    # extra installed by hand (`uv sync --extra exact`), which a plain sync would
+    # prune. The stamp is bin/.run's, so the next command doesn't sync again.
+    if ! uv sync --locked --inexact --no-dev --quiet; then
         echo "${bad}⚠${rst} pulled, but 'uv sync --locked' failed: .venv is not on the pulled version" >&2
         exit 1
     fi
+    touch .venv/.agent-tools-synced
 
     echo
     echo "${ok}Landed $(git rev-list --count "$before".."$target") commit(s) — this is what changed"
