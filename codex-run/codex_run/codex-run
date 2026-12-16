@@ -27,16 +27,16 @@ CODEX_RUN_ROOTS="${CODEX_RUN_ROOTS:-$(dirname "$PWD")}"
 CODEX_RUN_TEMPLATES="${CODEX_RUN_TEMPLATES:-$XDG_CONFIG/codex-run/templates}"
 CODEX_SESSIONS="${CODEX_HOME:-$HOME/.codex}/sessions"
 
-# The review rubric the review templates name. Found relative to this script,
-# with symlinks resolved by hand (BSD readlink has no -f), because codex-run is
-# normally run through a link in ~/bin.
+# The review rubric the review templates name, beside this script: a symlink
+# into the pr-shepherd skill in a clone, a copy of it in an installed package.
+# Symlinks to the script are resolved by hand (BSD readlink has no -f).
 self="${BASH_SOURCE[0]}"
 while [ -L "$self" ]; do
   selfdir="$(cd -P "$(dirname "$self")" && pwd)"
   self="$(readlink "$self")"
   case "$self" in /*) ;; *) self="$selfdir/$self" ;; esac
 done
-CODEX_RUN_RUBRIC="${CODEX_RUN_RUBRIC:-$(cd -P "$(dirname "$self")/.." && pwd)/claude-code-skills/pr-shepherd/references/review-rubric.md}"
+CODEX_RUN_RUBRIC="${CODEX_RUN_RUBRIC:-$(cd -P "$(dirname "$self")" && pwd)/review-rubric.md}"
 unset self selfdir
 
 # Empty when the rubric is missing (a copied-out script), so the prompt says

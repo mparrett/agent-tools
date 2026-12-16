@@ -1,14 +1,12 @@
-# Tooling runs via uv — no project venv or install step needed.
+# The tools are one Python project. `uv sync` builds .venv from uv.lock, and
+# bin/ runs each command from there; recipes reach the same environment
+# through `uv run`.
 
 # Pinned so a ruff release can't fail CI on a PR that didn't touch the code it
 # now objects to, and so `just fix` locally can't reformat against a different
 # version than the gate. Bump deliberately, in its own commit.
 worktree_root := env_var("HOME") / "projects-new/worktrees"
 ruff := "ruff@0.16.3"
-# the repo's exclude-newer cutoff, read from a pinned file; test_resolution_pins
-# keeps every pin the same date. For what runs without a pin of its own: the
-# browser install, and preview-diff's suite, which has no pyproject or script block
-cutoff := `sed -n 's/^# exclude-newer = "\(.*\)"$/\1/p' test_resolution_pins.py`
 # The read-only clone that skills and tools load from. REPOS_RO is the directory
 # holding every such clone, so one variable covers all of them.
 ro := env("REPOS_RO", home_directory() / "repos-read-only") / "agent-tools"
@@ -215,33 +213,33 @@ fmt-check:
 lint:
     uvx {{ruff}} check .
 
-# Run tests
+# Run tests. One pytest per tool: several tools have a test file of the same name,
+# and suites that patch a shared module (claude_ls) stay out of each other's way.
 test:
-    uv run mdfeed/test_mdfeed.py
-    uv run --with pytest --with playwright mdfeed/test_mdfeed_browser.py
-    uv run mdserve/test_mdserve.py
-    uv run --with pytest --with playwright mdserve/test_mdserve_browser.py
-    uv run claude-ls/test_claude_ls.py
-    uv run claude-ls/test_session_mates.py
-    uv run claude-ls/test_transcript_archive.py
-    uv run transcript-archive/test_archiver.py
-    uv run claude-ps/test_claude_ps.py
-    uv run claude-down/test_claude_down.py
-    uv run claude-closed/test_claude_closed.py
-    uv run claude-watch/test_claude_watch.py
-    uv run harness-ls/test_harness_ls.py
-    uv run memory-ls/test_memory_ls.py
-    uv run codex-run/test_codex_run.py
-    uv run --with pytest codex-review-scan/test_codex_review_scan.py
-    uv run --directory claude-reel pytest -q
-    uv run --directory claude-graph pytest -q
-    uv run --directory claude-graph --with playwright pytest -q tests/test_timeline_kit_browser.py
-    uv run --directory workstream pytest -q
-    uv run --directory workstream --with playwright pytest -q tests/test_timeline_kit.py
+    uv run --locked pytest -q test_packaging.py test_resolution_pins.py test_install_recipes.py
+    uv run --locked pytest -q board
+    uv run --locked pytest -q claude-closed
+    uv run --locked pytest -q claude-down
+    uv run --locked pytest -q claude-graph/tests
+    uv run --locked pytest -q claude-ls
+    uv run --locked pytest -q claude-ps
+    uv run --locked pytest -q claude-reel/tests
+    uv run --locked pytest -q claude-watch
+    uv run --locked pytest -q codex-review-scan
+    uv run --locked pytest -q codex-run
+    uv run --locked pytest -q harness-ls
+    uv run --locked pytest -q htmldiff
+    uv run --locked pytest -q mdfeed
+    uv run --locked pytest -q mdserve
+    uv run --locked pytest -q memory-ls
+    uv run --locked pytest -q preview-diff
+    uv run --locked pytest -q skill-lint
+    uv run --locked pytest -q transcript-archive
+    uv run --locked pytest -q usage-viz
+    uv run --locked pytest -q workstream/tests
     # CI has no claude CLI; the mod's suite runs wherever one is installed.
     @if command -v claude >/dev/null; then claude plugin test workstream/mod; else echo "skip workstream/mod: no claude CLI"; fi
-    uv run --with pytest --with playwright htmldiff/test_htmldiff.py
-    uv run --with pytest --with playwright usage-viz/test_usage_viz.py
+    # The skills' scripts stay uv scripts, run by path from the skill directory.
     uv run --with pytest claude-code-skills/pr-shepherd/test_review_target.py
     uv run claude-code-skills/pr-dashboard/test_watch.py
     uv run claude-code-skills/pr-dashboard/test_collect.py
@@ -250,11 +248,13 @@ test:
     uv run --with pytest claude-code-skills/pr-map/test_build.py
     uv run --with pytest claude-code-skills/pr-map/test_fetch.py
     uv run --with pytest --with playwright claude-code-skills/pr-map/test_template.py
-    uv run --exclude-newer {{ quote(cutoff) }} --with pytest --with playwright --directory preview-diff pytest -q
-    uv run skill-lint/test_skill_lint.py
-    uv run board/test_board.py
-    uv run test_install_recipes.py
-    uv run test_resolution_pins.py
+
+# Build the wheel, install it in a fresh venv outside the clone, and run every
+# command from there. The suites import from the clone, where a module can still
+# find a sibling directory; only an installed copy shows a path that leaves the
+# package, or a data file the wheel left out.
+smoke:
+    uv run --locked python tools/smoke_install.py
 
 # Copy claude-graph's canonical timeline kit into workstream (a test fails on drift)
 sync-timeline-kit:
@@ -317,11 +317,6 @@ install-finder-app DIR="~/Applications" VIA="":
         echo "install-finder-app is macOS-only (osacompile, LaunchServices)" >&2
         exit 1
     fi
-    uv_bin="$(command -v uv || true)"
-    if [ -z "$uv_bin" ]; then
-        echo "uv is not on PATH; the droplet needs its directory baked in" >&2
-        exit 1
-    fi
     root="$(pwd)"
     dest={{ quote(DIR) }}  # see `link`
     dest="${dest/#\~/$HOME}"
@@ -351,9 +346,7 @@ install-finder-app DIR="~/Applications" VIA="":
     # Inside "${...}", bash 4.2 and older (macOS's /bin/bash is 3.2) keep the
     # inner quotes as literal characters.
     src="$(cat mdfeed/finder/open-in-mdfeed.applescript)"
-    uv_dir="$(dirname "$uv_bin")"
     src=${src//__MDVIEW__/"$via"}
-    src=${src//__PATH__/"$uv_dir"}
     printf '%s\n' "$src" > "$tmp/droplet.applescript"
     osacompile -o "$app" "$tmp/droplet.applescript"
     # osacompile declares the droplet a handler for "*" / "****", and Finder
@@ -501,6 +494,12 @@ sync:
         git tag -d "$stamp" >/dev/null
         exit 1
     fi
+    # bin/ runs the tools from .venv, so the pull is not live until this has
+    # run; a failure says so rather than passing as a sync.
+    if ! uv sync --locked --no-dev --quiet; then
+        echo "${bad}⚠${rst} pulled, but 'uv sync --locked' failed: .venv is not on the pulled version" >&2
+        exit 1
+    fi
 
     echo
     echo "${ok}Landed $(git rev-list --count "$before".."$target") commit(s) — this is what changed"
@@ -599,18 +598,14 @@ stale:
 
 # Render the claude-graph demo (synthetic data); pass --svg PATH to export
 graph-demo *args:
-    uv run claude-graph/tools/demo.py {{args}}
+    uv run --locked python claude-graph/tools/demo.py {{args}}
 
-# install the Chromium build the browser suites need (CI runs this). The suites
-# resolve playwright as of the repo's exclude-newer cutoff, and each playwright
-# release expects its own browser build, so an unpinned install fetches the build
-# for whatever playwright is newest and the suites can't find theirs.
+# install the Chromium build the browser suites need (CI runs this). Each
+# playwright release expects its own browser build, so this installs it with the
+# playwright in uv.lock, the one the suites run; the skills' browser suites
+# resolve playwright at the same cutoff and get the same release.
 browsers *ARGS:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cutoff={{ quote(cutoff) }}
-    [ -n "$cutoff" ] || { echo "browsers: no exclude-newer cutoff in test_resolution_pins.py" >&2; exit 1; }
-    uv run --no-project --exclude-newer "$cutoff" --with playwright playwright install {{ARGS}} chromium
+    uv run --locked playwright install {{ARGS}} chromium
 
 # Move every script's and package's dependency cutoff to DATE (YYYY-MM-DD), e.g.
 # `just bump-resolution 2027-01-15`. The cutoff is what keeps a fresh resolve from
@@ -634,4 +629,7 @@ bump-resolution DATE:
     git ls-files -z | xargs -0 grep -l --null -E '^(# )?exclude-newer = "' \
         | while IFS= read -r -d '' f; do [ -L "$f" ] || printf '%s\0' "$f"; done \
         | xargs -0 perl -pi -e "s/^((?:# )?exclude-newer = )\"[^\"]+\"/\$1\"${date}T00:00:00Z\"/"
-    uv run test_resolution_pins.py
+    # uv.lock records the cutoff, and `uv lock --check` passes when only the
+    # cutoff moved, so relock explicitly. test_packaging fails on a stale lock.
+    uv lock
+    uv run --locked pytest -q test_resolution_pins.py test_packaging.py

@@ -1,20 +1,14 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
-"""Every uv script and package here resolves its dependencies as of one date.
+"""The project and every uv script here resolve dependencies as of one date.
 
-Run via `uv run test_resolution_pins.py` (or `just test`).
+Run via `just test`.
 
-The scripts run through `uv run --script`, several of them from hooks nobody is
-watching, and their dependencies are ranges. Without a cutoff, each fresh
-resolve takes whatever is newest on PyPI, so a hijacked release would run with
-the user's permissions on the next session start. `exclude-newer` makes uv
-ignore anything uploaded after the cutoff. One date for the whole repo, so a
-bump is a single deliberate change: `just bump-resolution <date>`.
+The tools run from the project's locked environment, and the skills' scripts
+through `uv run --script`; dependencies are ranges in both. Without a cutoff,
+each fresh resolve takes whatever is newest on PyPI, so a hijacked release would
+run with the user's permissions, several tools from hooks nobody is watching.
+`exclude-newer` makes uv ignore anything uploaded after the cutoff. One date for
+the whole repo, so a bump is a single deliberate change: `just bump-resolution
+<date>`. test_packaging.py checks that the lock was resolved at it.
 """
 
 import re
@@ -44,7 +38,7 @@ def _scripts() -> list[Path]:
     """Tracked text files that open an inline `# /// script` block."""
     found = []
     for path in _tracked():
-        if path.is_symlink():  # bin/ links to the scripts; count each script once
+        if path.is_symlink():
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -63,7 +57,7 @@ def _block(path: Path) -> str:
 
 
 def _pinned() -> dict[Path, list[str]]:
-    targets = _scripts() + _tracked("pyproject.toml", "*/pyproject.toml")
+    targets = _scripts() + _tracked("pyproject.toml")
     return {p: PIN.findall(_block(p)) for p in targets}
 
 
@@ -81,7 +75,7 @@ def test_one_cutoff_for_the_whole_repo():
 
 
 def test_every_script_declares_the_python_it_needs():
-    # The README tells users to keep uv on installed Pythons. A script with no
+    # The README tells users to keep uv on installed Pythons. A skill script with no
     # floor then runs on whatever uv finds first, and fails partway through on
     # one too old instead of uv refusing up front.
     missing = [str(p.relative_to(ROOT)) for p in _scripts() if "requires-python" not in _block(p)]
@@ -90,7 +84,8 @@ def test_every_script_declares_the_python_it_needs():
 
 def test_the_census_is_not_empty():
     # A glob that silently matches nothing would pass both tests above.
-    assert len(_scripts()) > 10
+    assert ROOT / "pyproject.toml" in _pinned()
+    assert len(_scripts()) > 5
 
 
 if __name__ == "__main__":

@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "playwright"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Browser tests for htmldiff.html.
 
 The algorithm cases are lifted verbatim from the upstream C# suite
@@ -29,6 +22,7 @@ import signal
 import socket
 import socketserver
 import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -42,6 +36,8 @@ playwright_api = pytest.importorskip("playwright.sync_api", reason="playwright n
 sync_playwright = playwright_api.sync_playwright
 
 PAGE = Path(__file__).resolve().parent / "htmldiff.html"
+# The `htmldiff` command, run from the project environment this suite runs in.
+LAUNCHER = [sys.executable, "-m", "htmldiff"]
 
 
 @pytest.fixture(scope="module")
@@ -433,9 +429,8 @@ def test_launcher_preloads_both_sides(page, tmp_path):
     old.write_text("<p>Hello <b>world</b></p>\n")
     new.write_text("<p>Hello <b>there</b></p>\n<script>alert(1)</script>\n")
 
-    launcher = PAGE.parent / "htmldiff"
     built = subprocess.run(
-        [str(launcher), str(old), str(new), "--no-open"],
+        [*LAUNCHER, str(old), str(new), "--no-open"],
         capture_output=True,
         text=True,
         check=True,
@@ -479,9 +474,8 @@ def site(tmp_path_factory):
 
 
 def launch(*args: str) -> subprocess.CompletedProcess:
-    launcher = PAGE.parent / "htmldiff"
     return subprocess.run(
-        [str(launcher), *args, "--no-open"], capture_output=True, text=True, check=True
+        [*LAUNCHER, *args, "--no-open"], capture_output=True, text=True, check=True
     )
 
 
@@ -534,9 +528,8 @@ def test_declared_charset_is_honoured(page, site):
 
 
 def test_a_missing_url_fails_with_the_status(site):
-    launcher = PAGE.parent / "htmldiff"
     done = subprocess.run(
-        [str(launcher), f"{site.url}/nope.html", f"{site.url}/b.html", "--no-open"],
+        [*LAUNCHER, f"{site.url}/nope.html", f"{site.url}/b.html", "--no-open"],
         capture_output=True,
         text=True,
     )
@@ -545,9 +538,8 @@ def test_a_missing_url_fails_with_the_status(site):
 
 
 def test_non_http_schemes_are_refused():
-    launcher = PAGE.parent / "htmldiff"
     done = subprocess.run(
-        [str(launcher), "ftp://example.com/a", "ftp://example.com/b", "--no-open"],
+        [*LAUNCHER, "ftp://example.com/a", "ftp://example.com/b", "--no-open"],
         capture_output=True,
         text=True,
     )
@@ -557,10 +549,9 @@ def test_non_http_schemes_are_refused():
 
 def test_oversize_response_is_refused_not_truncated(site):
     """A silently truncated body diffs as if the page ended there."""
-    launcher = PAGE.parent / "htmldiff"
     done = subprocess.run(
         [
-            str(launcher),
+            *LAUNCHER,
             f"{site.url}/a.html",
             f"{site.url}/b.html",
             "--max-bytes",
@@ -1108,7 +1099,7 @@ def seed_standalone(seeder: str, old: Path, new: Path) -> str:
     The launcher prints a path and `cli.mjs --static` prints a file:// URL.
     """
     argv = {
-        "launcher": [str(PAGE.parent / "htmldiff"), str(old), str(new), "--no-open"],
+        "launcher": [*LAUNCHER, str(old), str(new), "--no-open"],
         "cli": [shutil.which("node"), str(CLI), "--static", str(old), str(new), "--no-open"],
     }[seeder]
     out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout.strip()

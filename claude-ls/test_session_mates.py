@@ -1,31 +1,19 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for the SessionStart hook. Run via `uv run claude-ls/test_session_mates.py` (or `just test`).
 
 The hook lists a session's live repo-mates from `claude-ls who`, and prints nothing
 when there are none.
 """
 
-import importlib.util
 import json
-import shutil
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+import session_mates as sm
 
 HOOK = Path(__file__).resolve().parent / "session_mates.py"
-
-_spec = importlib.util.spec_from_file_location("session_mates", HOOK)
-sm = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(sm)
 
 
 def row(sid, pane, **over):
@@ -121,14 +109,13 @@ def test_hook_never_fails_the_session(tmp_path):
 
 
 def test_hook_finds_claude_ls_beside_itself_when_path_is_empty(tmp_path):
-    # no PATH entry for claude-ls, no override: the sibling claude-ls.py is used,
+    # no PATH entry for claude-ls, no override: the clone's bin/claude-ls is used,
     # and against an empty registry it reports no mates
-    uv_dir = str(Path(shutil.which("uv")).parent)  # claude-ls.py is a uv script
     r = run(
         json.dumps({"source": "startup", "cwd": str(tmp_path), "session_id": "x"}),
         {
             "CLAUDE_LS_SESSIONS_DIR": str(tmp_path / "no-registry"),
-            "PATH": f"/usr/bin:/bin:{uv_dir}",
+            "PATH": "/usr/bin:/bin",
         },
     )
     assert r.returncode == 0, r.stderr

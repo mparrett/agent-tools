@@ -1,28 +1,17 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "rich"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for memory-ls. Run via `uv run memory-ls/test_memory_ls.py` (or `just test`).
 
 The module filename has a hyphen, so it can't be imported by name — load it from
 its path with importlib.
 """
 
-import importlib.util
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+import memory_ls as ml
 import pytest
-
-_spec = importlib.util.spec_from_file_location("memory_ls", Path(__file__).parent / "memory-ls.py")
-ml = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ml)
 
 
 @pytest.fixture

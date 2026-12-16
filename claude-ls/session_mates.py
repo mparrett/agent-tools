@@ -31,7 +31,8 @@ from pathlib import Path
 
 MAX_MATES = 8
 CLIP = 100
-SIBLING_CLAUDE_LS = Path(__file__).resolve().parent / "claude-ls.py"
+# The clone's own bin/ wrapper, for a PATH that has no claude-ls on it.
+SIBLING_CLAUDE_LS = Path(__file__).resolve().parent.parent / "bin" / "claude-ls"
 
 
 def claude_ls() -> str | None:
@@ -50,7 +51,7 @@ def fetch_rows(cwd: str) -> list[dict]:
         return json.loads(Path(fixture).read_text(encoding="utf-8"))
     exe = claude_ls()
     if not exe:
-        raise FileNotFoundError("claude-ls: not on PATH and no claude-ls.py beside this hook")
+        raise FileNotFoundError("claude-ls: not on PATH and not in this clone's bin/")
     out = subprocess.run(
         [exe, "who", "-C", cwd, "--json"], capture_output=True, text=True, timeout=8
     )

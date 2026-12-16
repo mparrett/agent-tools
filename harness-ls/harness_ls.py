@@ -1,4 +1,3 @@
-#!/usr/bin/env -S uv run --quiet --with rich python3
 """Survey what lands in Claude Code's effective context, ranked by token cost.
 
 `du -sh` for the context window. Everything reported here is *predicted* by
@@ -620,8 +619,8 @@ def count_exact(sources):
         import anthropic
     except ImportError:
         print(
-            "--exact needs the anthropic package. Re-run with:\n"
-            "  uv run --with rich --with anthropic harness-ls/harness-ls.py --exact",
+            "--exact needs the anthropic package: install agent-tools with the\n"
+            "`exact` extra (in a clone, `uv sync --extra exact`).",
             file=sys.stderr,
         )
         raise SystemExit(2)

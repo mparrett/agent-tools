@@ -1,17 +1,9 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for claude-watch. Run via `uv run claude-watch/test_claude_watch.py` (or `just test`).
 
 The module filename has a hyphen, so it can't be imported by name — load it from
 its path with importlib.
 """
 
-import importlib.util
 import io
 import json
 import os
@@ -21,13 +13,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import claude_watch as cw
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "claude_watch", Path(__file__).parent / "claude-watch.py"
-)
-cw = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cw)
 
 T0 = datetime(2026, 10, 23, 12, 0, tzinfo=timezone.utc)
 

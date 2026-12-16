@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent / "preview-diff"
+SCRIPT = Path(__file__).resolve().parent / "preview_diff" / "preview-diff"
 
 
 def _diff(*paths):

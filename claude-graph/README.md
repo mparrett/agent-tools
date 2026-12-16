@@ -22,8 +22,7 @@ python -m claude_graph --json <id>    # same document, scoped to a seed's cluste
 python -m claude_graph html 3d --open # a static HTML page drawn from that document
 ```
 
-With the project installed, `uv run claude-graph …` works via the `[project.scripts]`
-entry.
+`claude-graph …` is the installed command for the same thing.
 
 ### Timeline (default)
 
@@ -116,7 +115,7 @@ Each color carries one meaning (see `docs/render-improvements.md`):
 - **Time** — timestamps, durations, and `→` date-range spans: cyan.
 - **Muted** — tag bodies (`N repos`, `also …`), lifted project, and quotes recede.
 
-No populated store handy? `just graph-demo` (or `uv run claude-graph/tools/demo.py`)
+No populated store handy? `just graph-demo` (or `uv run python claude-graph/tools/demo.py`)
 renders the timeline, scan, and seed views over synthetic data — useful for a quick
 look or a screenshot (`--svg out.svg` exports a terminal-style image).
 
@@ -143,5 +142,4 @@ extracted into a shared core, only that one file changes.
   them into `workstream/workstream/`, and a workstream test fails while they differ.
 - `cli.py` — entry point: timeline/scan/seed/json/html dispatch (v1 invocations still work).
 
-Requires claude-ls beside it in the agent-tools monorepo, or `$CLAUDE_LS_PATH` pointing
-at `claude-ls.py`.
+It imports claude-ls, which installs with it as part of agent-tools.

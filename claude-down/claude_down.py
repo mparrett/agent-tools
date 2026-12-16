@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.10"
-# dependencies = []
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """claude-down — stop every Claude Code background session, gracefully, before a reboot.
 
 `/exit` in agent view backgrounds a session rather than ending it, and the daemon

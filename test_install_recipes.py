@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for the `just link` / `just unlink` / `just link-skills` recipes.
 
 Run via `uv run test_install_recipes.py` (or `just test`).
@@ -25,7 +18,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent
-TOOLS = sorted(p.name for p in (ROOT / "bin").iterdir())
+# Not bin/.run, the wrapper every command links to: `just link` globs bin/*.
+TOOLS = sorted(p.name for p in (ROOT / "bin").iterdir() if not p.name.startswith("."))
 SKILLS = sorted(p.name for p in (ROOT / "claude-code-skills").iterdir() if p.is_dir())
 
 pytestmark = pytest.mark.skipif(shutil.which("just") is None, reason="just not installed")

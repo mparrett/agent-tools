@@ -1,29 +1,13 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for the transcript archiver. All data is synthetic; needs the zstd CLI."""
 
 import hashlib
-import importlib.machinery
-import importlib.util
 import json
 import os
 import sys
 import time
-from pathlib import Path
 
 import pytest
-
-_loader = importlib.machinery.SourceFileLoader(
-    "transcript_archive", str(Path(__file__).resolve().parent / "transcript-archive.py")
-)
-_spec = importlib.util.spec_from_loader("transcript_archive", _loader)
-ta = importlib.util.module_from_spec(_spec)
-_loader.exec_module(ta)
+import transcript_archive as ta
 
 SID = "11111111-2222-3333-4444-555555555555"
 

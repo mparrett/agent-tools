@@ -11,12 +11,12 @@ servers, hooks, and the environment block.
 ## Usage
 
 ```bash
-./harness-ls.py                  # ranked survey of the current project
-./harness-ls.py --no-project     # user-global sources only
-./harness-ls.py --project DIR    # survey somewhere else
-./harness-ls.py skills           # drill into one source
-./harness-ls.py --json           # machine-readable
-./harness-ls.py --exact          # real token counts instead of chars/4
+harness-ls                       # ranked survey of the current project
+harness-ls --no-project          # user-global sources only
+harness-ls --project DIR         # survey somewhere else
+harness-ls skills                # drill into one source
+harness-ls --json                # machine-readable
+harness-ls --exact               # real token counts instead of chars/4
 ```
 
 Drill-downs: `skills`, `commands`, `agents`, `instructions`, `hooks`, `mcp`,
@@ -64,10 +64,11 @@ the intended calibration and is not built yet.
 
 **Tokens are estimated at ~4 chars/token** — good enough to rank sources against
 each other, which is the job. `--exact` counts through the API instead, and needs
-the `anthropic` package plus a key:
+the `anthropic` package, the `exact` extra, plus a key:
 
 ```bash
-uv run --with rich --with anthropic ./harness-ls.py --exact
+uv sync --extra exact      # in a clone; or install agent-tools[exact]
+harness-ls --exact
 ```
 
 Catalogs are billed for the name and description only, since that is all that

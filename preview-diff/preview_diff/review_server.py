@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """preview-diff review server — serve the review page and accept submissions.
 
 Two jobs, one process:

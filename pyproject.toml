@@ -1,0 +1,106 @@
+[project]
+name = "agent-tools"
+version = "0.1.0"
+description = "Tools for working with Claude Code and agent workflows."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "blessed",
+    "mistune>=3.0.0",
+    "pyyaml>=6",
+    "rich",
+    # Archived transcripts are zstd; below 3.14 there's no stdlib zstd.
+    "zstandard; python_version < '3.14'",
+]
+
+[project.optional-dependencies]
+# harness-ls --exact counts tokens with the API instead of estimating.
+exact = ["anthropic"]
+
+[project.scripts]
+board = "board:main"
+claude-closed = "claude_closed:main"
+claude-down = "claude_down:main"
+claude-graph = "claude_graph.cli:main"
+claude-ls = "claude_ls:main"
+claude-ps = "claude_ps:main"
+claude-reel = "claude_reel.cli:main"
+claude-watch = "claude_watch:main"
+codex-review-scan = "codex_review_scan:main"
+codex-run = "codex_run:main"
+harness-ls = "harness_ls:main"
+htmldiff = "htmldiff:main"
+mdfeed = "mdfeed:main"
+mdserve = "mdserve:main"
+mdview = "mdfeed:mdview"
+memory-ls = "memory_ls:main"
+preview-diff = "preview_diff:main"
+skill-lint = "skill_lint:main"
+transcript-archive = "transcript_archive:main"
+usage-viz = "usage_viz:main"
+workstream = "workstream.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "playwright"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Each tool keeps its own directory, with its README and tests beside the code.
+# `sources` strips those directory prefixes, so the wheel holds flat modules and
+# packages (claude_ls, mdfeed, ...), and an editable install puts the same
+# directories on sys.path: a clone and an installed wheel import alike.
+# only-include names the shipped code exactly, so tests, docs and the hooks Claude
+# Code runs by path stay out.
+[tool.hatch.build.targets.wheel]
+only-include = [
+    "board/board.py",
+    "claude-closed/claude_closed.py",
+    "claude-down/claude_down.py",
+    "claude-graph/claude_graph",
+    "claude-ls/claude_ls.py",
+    "claude-ps/claude_ps.py",
+    "claude-reel/claude_reel",
+    "claude-watch/claude_watch.py",
+    "codex-review-scan/codex_review_scan.py",
+    "codex-run/codex_run",
+    "harness-ls/harness_ls.py",
+    "htmldiff/htmldiff",
+    "mdfeed/mdfeed",
+    "mdfeed/feedlib.py",
+    "mdserve/mdserve.py",
+    "memory-ls/memory_ls.py",
+    "preview-diff/preview_diff",
+    "skill-lint/skill_lint.py",
+    "transcript-archive/transcript_archive.py",
+    "transcript-archive/transcript_stubs.py",
+    "usage-viz/usage_viz",
+    "workstream/workstream",
+]
+sources = [
+    "board",
+    "claude-closed",
+    "claude-down",
+    "claude-graph",
+    "claude-ls",
+    "claude-ps",
+    "claude-reel",
+    "claude-watch",
+    "codex-review-scan",
+    "codex-run",
+    "harness-ls",
+    "htmldiff",
+    "mdfeed",
+    "mdserve",
+    "memory-ls",
+    "preview-diff",
+    "skill-lint",
+    "transcript-archive",
+    "usage-viz",
+    "workstream",
+]
+
+[tool.uv]
+exclude-newer = "2026-12-01T00:00:00Z"

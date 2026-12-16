@@ -81,7 +81,7 @@ overflow, plus unit tests for the project folding and model naming.
 and phone widths, and exits non-zero on console errors or horizontal overflow.
 
 ```sh
-uv run usage-viz/shot.py /tmp/shots "$USAGE_VIZ_DIR"/*/*.html
+uv run python usage-viz/shot.py /tmp/shots "$USAGE_VIZ_DIR"/*/*.html
 ```
 
 Color slots come from the dataviz skill's reference palette, each set validated with

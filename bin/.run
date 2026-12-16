@@ -1,0 +1,40 @@
+#!/bin/sh
+# Every command in bin/ is a link to this file. It runs the command of the same
+# name from this clone's .venv, so a link to bin/ in ~/bin (`just link ~/bin`)
+# keeps working as the clone moves on.
+#
+# The name comes from $0, the link that was called. The links are resolved by
+# hand to find the clone, because BSD readlink has no -f and this file is
+# itself expected to be linked again from ~/bin.
+name=$(basename "$0")
+src=$0
+while [ -L "$src" ]; do
+    dir=$(cd -P "$(dirname "$src")" && pwd)
+    src=$(readlink "$src")
+    case $src in
+        /*) ;;
+        *) src=$dir/$src ;;
+    esac
+done
+root=$(cd -P "$(dirname "$src")/.." && pwd)
+exe=$root/.venv/bin/$name
+stamp=$root/.venv/.agent-tools-synced
+
+# A plain `git pull` is how most clones update, and it does not rebuild .venv:
+# a pull that adds a command leaves no exe, one that changes dependencies leaves
+# a stale one, and the SessionStart hooks that call bin/ fail quietly either
+# way. So sync here when the lock or the project changed since the last sync.
+# Two stat calls when nothing changed. --inexact leaves a working clone's dev
+# packages installed.
+if [ ! -x "$exe" ] || [ "$root/uv.lock" -nt "$stamp" ] || [ "$root/pyproject.toml" -nt "$stamp" ]; then
+    if command -v uv >/dev/null 2>&1 &&
+        uv sync --project "$root" --locked --inexact --quiet >&2; then
+        touch "$stamp"
+    elif [ ! -x "$exe" ]; then
+        echo "$name: no $exe, and 'uv sync --locked' could not build it; run it in $root" >&2
+        exit 127
+    fi
+    # Otherwise run the copy already there: an older tool beats none, and uv
+    # may simply be off PATH (a Finder-launched droplet has /usr/bin:/bin).
+fi
+exec "$exe" "$@"

@@ -7,10 +7,10 @@
 -- as arguments, so such an app launches with an empty argv and no idea what it
 -- was asked to open. `on open` is the handler that receives that event.
 --
--- The two placeholders are substituted with absolute paths at install time
+-- The placeholder is substituted with an absolute path at install time
 -- (`just install-finder-app`), because an app launched by Finder inherits
--- launchd's PATH — /usr/bin:/bin:/usr/sbin:/sbin. That has no ~/bin for mdview,
--- and no uv, which mdview needs for mdfeed.py's `uv run --script` shebang.
+-- launchd's PATH — /usr/bin:/bin:/usr/sbin:/sbin — which has no ~/bin for
+-- mdview. mdview needs nothing else from PATH: it runs from the clone's .venv.
 
 on open theFiles
 	-- One mdview for the whole selection, not one per file. Each run probes for
@@ -22,8 +22,7 @@ on open theFiles
 		set args to args & " " & quoted form of POSIX path of f
 	end repeat
 	try
-		do shell script "export PATH=" & quoted form of "__PATH__" & ":$PATH; " & ¬
-			quoted form of "__MDVIEW__" & args
+		do shell script quoted form of "__MDVIEW__" & args
 	on error errText number errNum
 		-- -128 is the user cancelling; anything else is worth surfacing,
 		-- since a droplet has no window to print to.

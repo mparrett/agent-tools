@@ -1,12 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.8"
-# dependencies = [
-#     "mistune>=3.0.0",
-# ]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """mdfeed — live viewer for .md files written/edited by Claude.
 
 Reads ~/.claude/md-feed/index.jsonl (populated by the md-feed-write hook)
@@ -2866,10 +2857,9 @@ def start_server(
 ) -> Optional[Dict[str, Any]]:
     """Launch a detached viewer and wait for it to answer. None on timeout.
 
-    sys.executable, not this script's shebang: we are already running inside
-    the uv environment that has mistune, so the child needs no second uv
-    resolution — which matters because a Finder-launched parent has no uv on
-    PATH.
+    sys.executable, so the child runs in the same environment as this process,
+    the one that has mistune — which matters because a Finder-launched parent
+    has nothing useful on PATH.
 
     Two `open`s racing both get here and both spawn. The loser's bind fails
     (logged, and it exits), and the poll below still answers, because by then
@@ -2879,7 +2869,8 @@ def start_server(
     log.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         sys.executable,
-        os.path.abspath(__file__),
+        "-m",
+        "mdfeed",
         "serve",
         "--host",
         host,
@@ -3130,8 +3121,8 @@ def _add_serve_flags(p: argparse.ArgumentParser, for_sub: bool, reload: bool = T
 
 
 def build_parser() -> argparse.ArgumentParser:
-    # Flags live on the top-level parser (compat: `mdfeed.py --port 8050`) AND
-    # on each subparser, so the natural `mdfeed.py serve --port 8050` works too.
+    # Flags live on the top-level parser (compat: `mdfeed --port 8050`) AND
+    # on each subparser, so the natural `mdfeed serve --port 8050` works too.
     ap = argparse.ArgumentParser(description="Live viewer for the Claude md-feed.")
     _add_feed_flag(ap, for_sub=False)
     _add_serve_flags(ap, for_sub=False)
@@ -3203,6 +3194,12 @@ def main() -> int:
     if not getattr(args, "func", None):
         args.func = cmd_serve
     return args.func(args)
+
+
+def mdview() -> int:
+    """`mdview FILE.md`, the Finder droplet's command: `mdfeed open FILE.md`."""
+    sys.argv[1:1] = ["open"]
+    return main()
 
 
 if __name__ == "__main__":

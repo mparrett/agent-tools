@@ -413,7 +413,7 @@ out as it would from a full read.
 ## Development
 
 ```
-uv run --directory workstream pytest -q
+uv run pytest -q workstream/tests     # from the repo root
 ```
 
 Tests build a synthetic store (`tests/synthetic.py`) with invented names;
@@ -424,7 +424,7 @@ released-claim round trip skips when its export has no `released_claims`.
 To time the commands against your own stores without changing them:
 
 ```
-uv run --directory workstream python bench.py --ws <workstream> [--gh stub|warm|slow|live]
+uv run python workstream/bench.py --ws <workstream> [--gh stub|warm|slow|live]
 ```
 
 It copies the weft store and the GitHub cache into a temporary directory and

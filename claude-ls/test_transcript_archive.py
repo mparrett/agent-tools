@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "rich", "blessed", "zstandard; python_version < '3.14'"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for reading transcript stubs and zstd archives. All data is synthetic.
 
 A local tool may replace a transcript with a small stub that points at a zstd
@@ -12,7 +5,6 @@ archive of the original; these pin how claude-ls reads both.
 """
 
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
@@ -20,11 +12,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import claude_ls as cl
 import pytest
-
-_spec = importlib.util.spec_from_file_location("claude_ls", Path(__file__).parent / "claude-ls.py")
-cl = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cl)
 
 KEY = "-home-demo-proj"
 SID = "11111111-2222-3333-4444-555555555555"

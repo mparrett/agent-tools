@@ -12,7 +12,7 @@ airgapped box.
 open htmldiff/htmldiff.html                            # just open it
 node htmldiff/cli.mjs                                  # serve it, and type URLs in the page
 node htmldiff/cli.mjs https://ex.com/a https://ex.com/b
-./htmldiff/htmldiff old.html new.html                  # the no-Node path (uv)
+htmldiff old.html new.html                            # the no-Node path
 ```
 
 ## Three ways to run it
@@ -209,7 +209,7 @@ change in the rendered view. The source views show it. `<img>` is the exception
 ## Tests
 
 ```sh
-uv run htmldiff/test_htmldiff.py       # or: just test
+uv run pytest htmldiff             # or: just test
 uvx playwright install chromium        # once, if the browser is missing
 ```
 

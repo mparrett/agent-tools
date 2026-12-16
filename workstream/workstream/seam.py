@@ -1,8 +1,7 @@
 """The seam: the only module that knows how to reach claude-ls.
 
-claude-ls is a single-file script with a hyphenated name, so it is loaded by
-path with importlib (the mechanism its own tests and claude-graph use) and the
-primitives this package needs are re-exported here under stable names. Several
+claude-ls is a module of the same agent-tools distribution, imported here, and
+the primitives this package needs are re-exported under stable names. Several
 are underscore-private in claude-ls; deleting or reshaping one there breaks
 this package silently, which is why agent-tools' CLAUDE.md names this file as
 a seam to grep before touching them.
@@ -13,41 +12,10 @@ synthetic store with environment variables alone.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 from pathlib import Path
 
-
-def _find_claude_ls() -> Path | None:
-    env = os.environ.get("CLAUDE_LS_PATH")
-    if env and Path(env).is_file():
-        return Path(env)
-    # monorepo layout: <repo>/workstream/workstream/seam.py -> <repo>/claude-ls/
-    cand = Path(__file__).resolve().parent.parent.parent / "claude-ls" / "claude-ls.py"
-    if cand.is_file():
-        return cand
-    for base in [Path.cwd(), *Path.cwd().parents]:
-        c = base / "claude-ls" / "claude-ls.py"
-        if c.is_file():
-            return c
-    return None
-
-
-def _load_claude_ls():
-    path = _find_claude_ls()
-    if path is None:
-        raise RuntimeError(
-            "workstream needs claude-ls as a library but couldn't find claude-ls.py. "
-            "Set CLAUDE_LS_PATH, or run from within the agent-tools monorepo "
-            "(workstream must live beside claude-ls)."
-        )
-    spec = importlib.util.spec_from_file_location("claude_ls", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_cl = _load_claude_ls()
+import claude_ls as _cl
 
 # Transcript reading
 load_raw_entries = _cl.load_raw_entries

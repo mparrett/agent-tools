@@ -5,9 +5,8 @@
   </picture>
 </p>
 
-Standalone, self-contained tools for working with Claude Code and agent
-workflows. Each tool is a single executable script with inline
-[uv](https://docs.astral.sh/uv/) dependency metadata — no install step, just run it.
+Command-line tools for working with Claude Code and agent workflows, installed
+together as one Python package, `agent-tools`.
 
 Most tools started life in sibling repos and were collected here.
 
@@ -36,68 +35,68 @@ Most tools started life in sibling repos and were collected here.
 | [`transcript-archive`](transcript-archive/README.md) | Shrink the transcript store without losing anything: zstd-archive large or old transcripts and leave a small stub where Claude Code still finds the session, ahead of Claude Code's `cleanupPeriodDays` cleanup. `restore` puts the original back byte for byte. The tools here read stubs through to their archives; the format is [specified](transcript-archive/FORMAT.md) for anyone else's. |
 | [`workstream`](workstream/README.md) | A durable identity for a piece of work across Claude Code sessions, subagents, Codex rollouts and the PRs, branches and worktrees they touch, held in weft. A SessionStart hook matches a new session to its workstream; `frontier` says where the last session stopped and what to resume; `sync` accrues anchors from the evidence sessions acted in; `close` is the human assertion that the work is done. |
 
-`claude-graph` is the exception to the single-script rule above: it reads
-`claude-ls.py` through an import seam, so it ships as a package with its own
-`pyproject.toml`. `bin/claude-graph` is a wrapper rather than a symlink, so it
-still runs as a bare word once `bin/` is on your `PATH`; from the clone root
-without one, it is:
-
-```sh
-uv run --directory claude-graph claude-graph
-```
-
-`claude-ls`, `claude-reel` and `usage-viz` also load one shared file,
-`transcript-archive/transcript_stubs.py`, which reads archived transcripts
-(see [`transcript-archive/FORMAT.md`](transcript-archive/FORMAT.md)). They find
-it beside them in the checkout, so run them from a clone rather than copying the
-script out on its own.
-
 A companion hook, [`claude-hook-logger`](https://github.com/mparrett/claude-hook-logger), lives in its own repo rather than here because it is a compiled Go binary. It logs every Claude Code hook event to a rotating JSONL file and installs with `go install`.
 
-## Usage
+## Install
 
-The scripts are self-executing via `uv`:
+The tools need Python 3.11 or newer. There are three ways to install them.
+
+**From a clone**, which is the way to keep up with `main`:
 
 ```sh
-./mdfeed/mdfeed.py
-./mdserve/mdserve.py <dir-or-file>
-./claude-ls/claude-ls.py last
-./claude-ps/claude-ps.py
-./claude-down/claude-down.py
-./claude-closed/claude-closed.py
-./claude-watch/claude-watch.py <session-id>
-./harness-ls/harness-ls.py
-./memory-ls/memory-ls.py
-./htmldiff/htmldiff              # or just open htmldiff/htmldiff.html
+git clone https://github.com/mparrett/agent-tools && cd agent-tools
+uv sync --locked                  # builds .venv from uv.lock
+export PATH="$PWD/bin:$PATH"      # or: just link ~/bin
 ```
 
-### Put the tools on your `PATH`
+`bin/` holds one link per command, each running that command from the clone's
+`.venv`. After a `git pull` that changed `uv.lock` or `pyproject.toml`, the next
+command run through `bin/` runs `uv sync --locked` first, so a pull is all an
+update takes.
 
-`bin/` holds relative symlinks to each tool under clean command names, so a
-fresh clone is runnable with one `PATH` entry:
+**With uv's tool installer**, into an environment of their own with the commands
+in `~/.local/bin`:
 
 ```sh
-export PATH="$PWD/bin:$PATH"
+uv tool install git+https://github.com/mparrett/agent-tools
+```
+
+**With pip**, into any virtualenv:
+
+```sh
+python3 -m venv ~/.venvs/agent-tools
+~/.venvs/agent-tools/bin/pip install git+https://github.com/mparrett/agent-tools
+```
+
+The last two resolve dependencies themselves rather than from `uv.lock`. Every
+command is then on the environment's `PATH`:
+
+```sh
 mdfeed
 mdview <file.md>
 mdserve <dir-or-file>
 claude-ls last
 claude-ps
-claude-down
-claude-closed
 claude-watch <session-id>
 claude-graph
 harness-ls
-memory-ls
-htmldiff
-board
-transcript-archive
+htmldiff                          # or just open htmldiff/htmldiff.html
 ```
 
-To install into a directory already on your `PATH` instead:
+`harness-ls --exact` counts tokens through the API, which needs the `exact`
+extra: `uv sync --extra exact`, or `pip install 'agent-tools[exact] @ git+…'`.
+
+Three tools are also Claude Code hooks, which Claude Code runs by path from a
+clone: `claude-ls/session_mates.py`, `mdfeed/mdfeed_write.py` and workstream's
+plugin. They need only the system `python3`, and call the clone's `bin/` for
+anything more. Each tool's README shows the settings entry.
+
+### Put a clone's tools on your `PATH`
+
+To link them into a directory already on your `PATH`:
 
 ```sh
-just link ~/bin      # symlinks every tool, reports created vs skipped
+just link ~/bin      # links every command, reports created vs skipped
 just unlink ~/bin    # removes only the links pointing at this clone
 ```
 
@@ -112,23 +111,23 @@ reverse — it removes a symlink only when it points into this clone.
 ### Recommended: run on a Python you installed
 
 By default, uv downloads its own Python into your home directory when it can't
-find one it likes, and runs the scripts on that. Endpoint security tools tend to
-flag the pattern (an interpreter in a user-writable directory, fetched at run
-time), and it is one more binary nobody chose to install. To make uv use only
-the Pythons already on your machine, such as Homebrew's or your distribution's,
-put this in `~/.config/uv/uv.toml`:
+find one it likes, and builds the environment on that. Endpoint security tools
+tend to flag the pattern (an interpreter in a user-writable directory, fetched
+at run time), and it is one more binary nobody chose to install. To make uv use
+only the Pythons already on your machine, such as Homebrew's or your
+distribution's, put this in `~/.config/uv/uv.toml`:
 
 ```toml
 python-preference = "only-system"
 python-downloads = "never"
 ```
 
-Every script declares the oldest Python it runs on, 3.11 for most of them. If no
-installed Python qualifies, uv says so and stops rather than downloading one.
+If no installed Python is 3.11 or newer, uv says so and stops rather than
+downloading one.
 
-Dependencies are pinned the other way round: every script resolves them as of
-one cutoff date (`exclude-newer`), so a package release published after it never
-runs here unreviewed.
+Dependencies are pinned the other way round: `uv.lock`, and the skills' own
+scripts, resolve them as of one cutoff date (`exclude-newer`), so a package
+release published after it never runs here unreviewed.
 
 ## Skills
 

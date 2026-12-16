@@ -38,8 +38,8 @@ jobs:
       # htmldiff and preview-diff drive a real headless browser. The binary
       # lives outside the uv cache and a bare runner has neither it nor the
       # shared libraries it links against, so install both up front. `just
-      # browsers` resolves playwright at the repo's exclude-newer cutoff, as
-      # the suites do: an unpinned install fetched the build for a newer
+      # browsers` installs the build for the playwright in uv.lock, the one the
+      # suites run: an unpinned install fetched the build for a newer
       # playwright, and every browser suite failed to launch. Not cached on
       # purpose: a browser build cached against another library version fails
       # in a way that reads as a test bug.
@@ -47,6 +47,12 @@ jobs:
         run: just browsers --with-deps
 
       - run: just test
+
+      # The suites import every tool from the clone; this installs the wheel
+      # somewhere else and runs each command, which is how users get them.
+      - name: just smoke
+        if: ${{ !cancelled() }}
+        run: just smoke
 
       # Runs even when the tests fail. Two separate jobs always reported both
       # signals, and collapsing them must not cost a round trip where you fix
