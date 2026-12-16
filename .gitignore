@@ -5,3 +5,8 @@ __pycache__/
 .pytest_cache/
 dist/
 build/
+# Generated locks from when claude-graph and claude-reel were projects of their
+# own (before #154). A clone that ran them still has one, and `just sync`
+# refuses to pull over an untracked file.
+/claude-graph/uv.lock
+/claude-reel/uv.lock
