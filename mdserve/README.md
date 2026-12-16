@@ -5,9 +5,9 @@ A standalone markdown/code browser that converts files to styled HTML and serves
 ## Quick Start
 
 ```bash
-uv run mdserve/mdserve.py docs/              # serve a directory
-uv run mdserve/mdserve.py .                  # serve current directory
-uv run mdserve/mdserve.py docs/ 9000         # custom port (default: 8037)
+mdserve docs/                                # serve a directory
+mdserve .                                    # serve current directory
+mdserve docs/ 9000                           # custom port (default: 8037)
 ```
 
 ## Supported File Types
@@ -23,7 +23,7 @@ Markdown is rendered to HTML via mistune. Code files get syntax-highlighted via 
 Scans a directory, converts all supported files to HTML in a temp directory, generates an index page, and serves everything in your browser.
 
 ```bash
-uv run mdserve/mdserve.py docs/
+mdserve docs/
 ```
 
 ### Convert Only
@@ -31,7 +31,7 @@ uv run mdserve/mdserve.py docs/
 Converts a single file to `<filename>.html` in the same directory. No server.
 
 ```bash
-uv run mdserve/mdserve.py --convert-only path/to/file.md
+mdserve --convert-only path/to/file.md
 ```
 
 ### Export Markdown with Inline Images
@@ -39,7 +39,7 @@ uv run mdserve/mdserve.py --convert-only path/to/file.md
 Outputs markdown to stdout with relative images base64-encoded as reference-style links. Useful for pasting into Google Docs.
 
 ```bash
-uv run mdserve/mdserve.py --export-md-inline path/to/file.md > output.md
+mdserve --export-md-inline path/to/file.md > output.md
 ```
 
 ## Options

@@ -2,8 +2,8 @@
 that needs no real session store (and leaks nothing). Handy for docs/screenshots and for
 eyeballing the renderer without a populated `~/.claude/projects`.
 
-    uv run claude-graph/tools/demo.py            # print the demo tree
-    uv run claude-graph/tools/demo.py --svg out.svg   # also export a terminal-style SVG
+    uv run python claude-graph/tools/demo.py            # print the demo tree
+    uv run python claude-graph/tools/demo.py --svg out.svg   # also export a terminal-style SVG
 
 All repo/PR/branch/session names below are invented.
 """
@@ -11,8 +11,6 @@ All repo/PR/branch/session names below are invented.
 import argparse
 import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # make claude_graph importable
 
 from claude_graph.graph import SessionRecord, build_session_graph  # noqa: E402
 from claude_graph.render import render_graph_tree, render_seed, render_timeline  # noqa: E402

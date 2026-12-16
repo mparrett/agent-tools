@@ -25,8 +25,7 @@ claude-reel <id> --live --tailscale                # ...and on the tailnet, for 
 claude-reel --agents --open                        # every running session, from one server
 ```
 
-With the project installed, `uv run claude-reel …` works via the `[project.scripts]`
-entry; `python -m claude_reel …` also works.
+`claude-reel …` is the installed command; `python -m claude_reel …` also works.
 
 In the deck: `←`/`→` (or `j`/`k`, `l`/`h`, `]`/`[`, `n`/`p`, space) to move, `»`, End or `G` for
 the last slide, `$` to the end of the current slide and `0` back to its top, `e` to expand every chip on a slide,

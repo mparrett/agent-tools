@@ -8,10 +8,10 @@ can be measured after the fact. `codex-review-scan` (stdlib, same
 `CLAUDE_LS_CODEX_DIR` override as `claude-ls --codex`) reads them:
 
 ```bash
-codex-review-scan/codex-review-scan.py reviews              # PR-review sessions: what each one ran
-codex-review-scan/codex-review-scan.py reviews --since 2026-08-01 --json
-codex-review-scan/codex-review-scan.py trail 0123abcd      # one session's shell commands, then its final answer
-codex-review-scan/codex-review-scan.py prompt --out /tmp/codex-prompt.md   # the system prompt, by heading
+codex-review-scan reviews                                   # PR-review sessions: what each one ran
+codex-review-scan reviews --since 2026-08-01 --json
+codex-review-scan trail 0123abcd                           # one session's shell commands, then its final answer
+codex-review-scan prompt --out /tmp/codex-prompt.md                        # the system prompt, by heading
 ```
 
 `prompt --out` writes the vendor's own system instructions to the file you name.

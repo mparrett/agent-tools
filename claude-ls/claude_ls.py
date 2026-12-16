@@ -2,15 +2,15 @@
 Claude conversation log viewer and search tool.
 
 Quick start:
-    ./claude-ls.py last              # show last assistant response (auto-detects project)
-    ./claude-ls.py list              # recent sessions started in this dir
-    ./claude-ls.py messages          # recent messages from the latest of them
-    ./claude-ls.py browse            # interactive browser
+    claude-ls last              # show last assistant response (auto-detects project)
+    claude-ls list              # recent sessions started in this dir
+    claude-ls messages          # recent messages from the latest of them
+    claude-ls browse            # interactive browser
 
 Search:
-    ./claude-ls.py search "query"    # find sessions containing text
-    ./claude-ls.py search "bug" -C   # show matching context
-    ./claude-ls.py messages -c chess # find sessions by project/session name
+    claude-ls search "query"    # find sessions containing text
+    claude-ls search "bug" -C   # show matching context
+    claude-ls messages -c chess # find sessions by project/session name
 
 Run with --help or <command> --help for full options.
 """

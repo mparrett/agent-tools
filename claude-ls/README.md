@@ -7,12 +7,12 @@ CLI viewer, search, and resume tool for Claude Code session logs.
 ## Quick start
 
 ```sh
-./claude-ls.py last              # last assistant response (auto-detects project)
-./claude-ls.py last --json        # same, as JSON (last_text + recent messages)
-./claude-ls.py last --cwd ~/p/foo # resolve another directory's session, not the CWD
-./claude-ls.py list              # recent sessions started in this dir (`here -n 5`)
-./claude-ls.py messages          # recent messages from the latest of them
-./claude-ls.py browse            # interactive browser
+claude-ls last                   # last assistant response (auto-detects project)
+claude-ls last --json             # same, as JSON (last_text + recent messages)
+claude-ls last --cwd ~/p/foo      # resolve another directory's session, not the CWD
+claude-ls list                   # recent sessions started in this dir (`here -n 5`)
+claude-ls messages               # recent messages from the latest of them
+claude-ls browse                 # interactive browser
 ```
 
 `last --json` (optionally with `--cwd <path>`) is the scripting surface for fleet
@@ -25,11 +25,11 @@ selected `--role` (default `assistant`), so it is assistant-only unless you pass
 ## Search
 
 ```sh
-./claude-ls.py search "query"    # find sessions containing text
-./claude-ls.py search "bug" -C   # show matching context
-./claude-ls.py search "bug" -r 1 # resume the 1st result (or -r <id-substring>)
-./claude-ls.py search "bug" --with-names  # add each session's name
-./claude-ls.py messages -c chess # find sessions by project/session name
+claude-ls search "query"         # find sessions containing text
+claude-ls search "bug" -C        # show matching context
+claude-ls search "bug" -r 1      # resume the 1st result (or -r <id-substring>)
+claude-ls search "bug" --with-names       # add each session's name
+claude-ls messages -c chess      # find sessions by project/session name
 ```
 
 Results are numbered, so after a search you can up-arrow, append `-r <#>`, and

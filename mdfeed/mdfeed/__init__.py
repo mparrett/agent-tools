@@ -3121,8 +3121,8 @@ def _add_serve_flags(p: argparse.ArgumentParser, for_sub: bool, reload: bool = T
 
 
 def build_parser() -> argparse.ArgumentParser:
-    # Flags live on the top-level parser (compat: `mdfeed.py --port 8050`) AND
-    # on each subparser, so the natural `mdfeed.py serve --port 8050` works too.
+    # Flags live on the top-level parser (compat: `mdfeed --port 8050`) AND
+    # on each subparser, so the natural `mdfeed serve --port 8050` works too.
     ap = argparse.ArgumentParser(description="Live viewer for the Claude md-feed.")
     _add_feed_flag(ap, for_sub=False)
     _add_serve_flags(ap, for_sub=False)

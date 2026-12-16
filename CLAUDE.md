@@ -1,8 +1,8 @@
 # agent-tools
 
-Standalone tools for Claude Code and agent workflows. Each is a single executable
-script with inline uv metadata — no install step. See README.md for what each tool
-does; this file is only the things that will bite you.
+Tools for Claude Code and agent workflows, shipped as one Python distribution
+(`agent-tools`, a console script per tool). See README.md for what each tool does
+and how it installs; this file is only the things that will bite you.
 
 Gotchas scoped to one tool live in `claude-ls/CLAUDE.md`, `mdserve/CLAUDE.md`, and
 `preview-diff/CLAUDE.md`, which load when you work in those directories.
@@ -42,12 +42,40 @@ Linux — for as long as those modes had existed, with no test able to see it.
 Shell that has only ever run on a Mac is the first place to look when CI
 disagrees with your laptop.
 
+## One distribution, one directory per tool
+
+Each tool keeps its directory, README and tests; `pyproject.toml` maps them into
+one wheel. Hatch's `sources` strips each directory prefix, so `claude-ls/claude_ls.py`
+ships as the module `claude_ls`, and an editable install (`uv sync`) puts the same
+directories on `sys.path`. A clone and an installed wheel import alike — which is
+the point, and what breaks first:
+
+- **Nothing may reach a sibling directory by path.** An installed wheel has no
+  siblings. Share code by importing the module (`import claude_ls`,
+  `import transcript_stubs`); a data file a tool reads lives *inside* its package
+  (`mdfeed/mdfeed/`, `usage-viz/usage_viz/`), or is a symlink there that the wheel
+  build copies (`htmldiff/htmldiff/htmldiff.html`, codex-run's rubric). The suites
+  import from the clone and cannot see a path that escapes; `just smoke` installs
+  the wheel elsewhere and runs every command, and it is in CI for that reason.
+- **A new tool is four edits**: its module, `[project.scripts]`, `only-include` and
+  `sources` in `pyproject.toml`, and a `bin/` link to `.run` — plus a `just test`
+  line. `test_packaging.py` fails on a missing `bin/` link or a stale `only-include`.
+- **Hooks are not tools.** `claude-ls/session_mates.py`, `mdfeed/mdfeed_write.py`
+  and the workstream hooks are run by path by Claude Code on the system `python3`,
+  so they stay stdlib-only and call the clone's `bin/` for anything more.
+- **Skills' scripts stay uv scripts.** `claude-code-skills/` is linked into
+  `~/.claude/skills`, not installed, so those keep their `uv run --script`
+  shebangs and per-script cutoffs; `test_resolution_pins.py` covers them.
+- **One pytest per suite, in the default import mode.** `--import-mode=importlib`
+  registers a test's directory as a stub package — `board.test_board` makes
+  `board` a module with no `main` — and several suites share a test file name.
+- **Change a dependency, then `uv lock`.** CI runs `--locked` and fails on a stale
+  lock; `just bump-resolution` relocks for you.
+
 ## claude-graph reaches into claude-ls
 
-`claude_graph/sessions.py` locates `claude-ls.py` **by path** and loads it with
-importlib, then re-exports its underscore-prefixed functions as claude-graph's
-public API. It has to: the filename has a hyphen, so it can't be imported by name,
-and importing it as a module would drag `rich` + `blessed` into a stdlib-only tool.
+`claude_graph/sessions.py` imports `claude_ls` and re-exports its
+underscore-prefixed functions as claude-graph's public API.
 
 Consequences, all of which have already caused a bug:
 
@@ -55,7 +83,7 @@ Consequences, all of which have already caused a bug:
   any claude-ls-scoped analysis cannot see across the seam. `_canonical_repo_root`
   was deleted as dead code in an earlier cleanup and broke claude-graph; it now
   carries a docstring saying why it must stay. Grep `claude-graph/` before
-  deleting anything private from `claude-ls.py`.
+  deleting anything private from `claude_ls.py`.
 - **Renaming or changing the return type of a private claude-ls function is a
   breaking change** for claude-graph, and nothing in claude-ls will fail.
 - **The gate only works if you use it.** claude-graph's suite wasn't in `just test`
@@ -67,7 +95,7 @@ Consequences, all of which have already caused a bug:
 re-exports another dozen underscore-private claude-ls names (`_tail_entries`,
 `_me_session_id`, `_live_registry`, `_codex_session_meta`, `_EDIT_TOOLS`, …), so
 grep `workstream/` as well as `claude-graph/` before deleting or reshaping
-anything private in `claude-ls.py`. Both seams are in `just test`.
+anything private in `claude_ls.py`. Both seams are in `just test`.
 
 The dependency is one-directional: claude-ls never imports or calls claude-graph
 or workstream.
@@ -87,7 +115,7 @@ echoes, hook output, task notifications — that open with a known tag. More tha
 the transcripts in a real store start with one, so anything that treats the first
 user message as the topic shows boilerplate instead.
 
-The vocabulary lives in **`_WRAPPER_TAGS` in `claude-ls.py`** and nowhere else worth
+The vocabulary lives in **`_WRAPPER_TAGS` in `claude_ls.py`** and nowhere else worth
 copying. claude-graph re-exports it through the seam. claude-reel keeps a hand-synced
 copy because it is stdlib-only by design; a drift test in claude-ls's suite fails if
 the two diverge. **Don't restate the list in prose** — a fourth copy is the bug this
@@ -199,11 +227,11 @@ The tags are local to the machine and pruned to the newest 20.
 ## Conventions
 
 - Never mix formatting with feature work; `just fix` / `just fmt` get their own commit.
-- Every uv script and package resolves as of one date (`exclude-newer`), so a release
-  uploaded after it never runs here unreviewed — several scripts run from hooks
-  nobody watches. A new script copies the `[tool.uv]` block from any other; the
-  `test_resolution_pins.py` suite fails without it. Move the date with
-  `just bump-resolution YYYY-MM-DD`, in its own commit.
+- `uv.lock` and every skill's uv script resolve as of one date (`exclude-newer`), so
+  a release uploaded after it never runs here unreviewed — several tools run from
+  hooks nobody watches. A new skill script copies the `[tool.uv]` block from any
+  other; the `test_resolution_pins.py` suite fails without it. Move the date with
+  `just bump-resolution YYYY-MM-DD`, in its own commit; it relocks.
 - `aislop-dev scan` is advisory here. Its comment rules ("trivial restating comment",
   "narrative comment block") conflict with this codebase's deliberate WHY-comments —
   do not run `aislop fix` unattended.

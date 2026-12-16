@@ -4,12 +4,11 @@ Live web viewer for `.md` files Claude writes/edits, with a split-pane UI:
 recent files on the left, rendered + navigable preview on the right.
 Auto-refreshes via SSE.
 
-Two entry points, both in this directory, plus two sibling modules they load
-by path (`feedlib.py`, shared derivation logic; `htmldiff_engine.js`, the diff
-view's redline engine), so the directory moves as a unit:
+Two entry points, sharing `feedlib.py` (the derivation logic):
 
-- `mdfeed.py` — the viewer, a `uv` PEP-723 script (deps install automatically).
-  Requires [`uv`](https://docs.astral.sh/uv/) on PATH.
+- `mdfeed` — the viewer, the `mdfeed/` package here, installed with the other
+  tools (see the [top-level README](../README.md#install)). `htmldiff_engine.js`
+  beside it is the diff view's redline engine.
 - `mdfeed_write.py` — a `PostToolUse` hook that appends `.md` writes to the
   feed. Optional, but it's what makes the feed populate on its own.
 
@@ -17,9 +16,9 @@ The feed lives at `~/.claude/md-feed/index.jsonl` (override with `MD_FEED_PATH`)
 
 ## Requirements
 
-- [`uv`](https://docs.astral.sh/uv/) on PATH — runs the viewer and installs its
-  one dependency (`mistune`) automatically on first launch. Nothing to `pip install`.
-- Python 3.8+ for the hook (uses only the standard library).
+- The tools installed (Python 3.11+); the viewer's one dependency is `mistune`.
+- Python 3.8+ for the hook, which uses only the standard library and runs from
+  a clone, by path.
 - The hook only fires under [Claude Code](https://docs.claude.com/en/docs/claude-code);
   the manual path below needs neither the hook nor Claude Code.
 
@@ -60,7 +59,7 @@ scoped to a different matcher (say `Bash`) means it never fires for `.md` writes
 **Manual — no hook.** Add files to the feed yourself whenever you want them:
 
 ```bash
-./mdfeed.py add FILE...
+mdfeed add FILE...
 ```
 
 To add a file *and* look at it, use `open` (below) — the viewer only serves
@@ -69,14 +68,14 @@ paths the feed already knows, so `add` is what makes a file viewable at all.
 ## Run
 
 ```bash
-./mdfeed.py                 # serve on http://127.0.0.1:8038 and open a browser
-./mdfeed.py --port 8050     # use another port
-./mdfeed.py --no-browser    # serve only
-./mdfeed.py list            # print deduped feed paths, newest first
-./mdfeed.py add FILE...     # manually add markdown files to the feed
-./mdfeed.py open FILE...    # add, then show it in the viewer (see below)
-./mdfeed.py compact         # shrink the append-only feed file (see below)
-./mdfeed.py --help          # all options
+mdfeed                      # serve on http://127.0.0.1:8038 and open a browser
+mdfeed --port 8050          # use another port
+mdfeed --no-browser         # serve only
+mdfeed list                 # print deduped feed paths, newest first
+mdfeed add FILE...          # manually add markdown files to the feed
+mdfeed open FILE...         # add, then show it in the viewer (see below)
+mdfeed compact              # shrink the append-only feed file (see below)
+mdfeed --help               # all options
 ```
 
 The feed is append-only — every `.md` write adds a line, but the viewer only
@@ -108,7 +107,7 @@ one that just refreshed.
 
 ```bash
 mdview notes.md             # bin/mdview, i.e. `mdfeed open`
-./mdfeed.py open notes.md
+mdfeed open notes.md
 ```
 
 `open` adds the file to the feed and gets it on screen, starting a viewer if

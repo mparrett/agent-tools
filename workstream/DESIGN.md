@@ -7,9 +7,8 @@ disagree, the spec wins and this file is wrong.
 
 ## Shape
 
-`workstream/` is a package with a `pyproject.toml`, like `claude-graph`: it
-reads `claude-ls.py` through an import seam, so it cannot be a single script.
-`bin/workstream` is a wrapper. Dependencies: `rich` only. Python ≥ 3.11.
+`workstream/` is a package of the agent-tools distribution, like `claude-graph`:
+it reads claude-ls through an import seam. Dependencies: `rich` only. Python ≥ 3.11.
 
 ```
 workstream/
@@ -69,8 +68,7 @@ workstream/
 ## Modules
 
 ### seam.py
-Loads `claude-ls.py` by path (`CLAUDE_LS_PATH`, then `../../claude-ls/claude-ls.py`,
-then walking up from cwd) exactly like `claude_graph/sessions.py`. Re-exports:
+Imports `claude_ls`, exactly like `claude_graph/sessions.py`. Re-exports:
 `load_raw_entries, extract_session_metadata, derive_work_signals, WorkSignals,
 session_chain, session_origin, is_wrapper_text, user_prompt_text,
 _extract_text as extract_text, _tail_entries as tail_entries,

@@ -5,12 +5,12 @@ that no longer exist, work described as in flight that has already landed, and
 entries missing from the index that loads them.
 
 ```sh
-./memory-ls.py                     # scan every project's memory store, locally
-./memory-ls.py --online            # also check issue/PR state via `gh`
-./memory-ls.py --project agent     # only projects whose slug contains "agent"
-./memory-ls.py --strict            # also report frontmatter name vs filename
-./memory-ls.py --search worktree   # find which memories mention something
-./memory-ls.py --json              # machine-readable
+memory-ls                          # scan every project's memory store, locally
+memory-ls --online                 # also check issue/PR state via `gh`
+memory-ls --project agent          # only projects whose slug contains "agent"
+memory-ls --strict                 # also report frontmatter name vs filename
+memory-ls --search worktree        # find which memories mention something
+memory-ls --json                   # machine-readable
 ```
 
 Read-only. Nothing is written, moved, or fixed.

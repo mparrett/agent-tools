@@ -315,7 +315,7 @@ To refresh the blob after changing the parser:
 ## Tests
 
 ```bash
-just test    # or: uv run --with pytest --with playwright --directory preview-diff pytest -q
+just test    # or: uv run pytest -q preview-diff
 ```
 
 `test_review_server.py` covers the server — validation, the JSON-in-HTML

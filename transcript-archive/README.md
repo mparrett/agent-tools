@@ -22,8 +22,8 @@ store. Other tools see a stub as a short, valid transcript.
 ## Requirements
 
 Python 3.11+ (stdlib only) and the `zstd` command-line tool
-(`brew install zstd`, `apt install zstd`). Run it from a clone: it loads
-`transcript_stubs.py` from beside itself.
+(`brew install zstd`, `apt install zstd`). It installs with the other tools,
+together with `transcript_stubs`, the reading module it shares with them.
 
 ## Usage
 

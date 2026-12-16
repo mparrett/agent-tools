@@ -1,7 +1,7 @@
 """Render check for usage-viz pages: light, dark, and phone-width screenshots,
 failing on console errors or horizontal overflow.
 
-  uv run usage-viz/shot.py OUT_DIR page.html [...]
+  uv run python usage-viz/shot.py OUT_DIR page.html [...]
 """
 
 import sys

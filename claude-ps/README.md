@@ -34,19 +34,19 @@ and the listing falls back to the bare `pgrep` match.
 ## Usage
 
 ```bash
-./claude-ps.py            # pretty table of running Claude processes
-./claude-ps.py --json     # machine-readable JSON output
-./claude-ps.py --color    # force ANSI color (e.g. under `watch`)
-./claude-ps.py --status   # add a Status column flagging sessions waiting on input
-./claude-ps.py --shells   # shells sessions are holding open (monitors, sleeps, servers)
-./claude-ps.py --tree     # `pstree -p` of each orphaned session; `--tree PID...` for chosen ones
-./claude-ps.py --help     # the flags, and what each one does
+claude-ps                 # pretty table of running Claude processes
+claude-ps --json          # machine-readable JSON output
+claude-ps --color         # force ANSI color (e.g. under `watch`)
+claude-ps --status        # add a Status column flagging sessions waiting on input
+claude-ps --shells        # shells sessions are holding open (monitors, sleeps, servers)
+claude-ps --tree          # `pstree -p` of each orphaned session; `--tree PID...` for chosen ones
+claude-ps --help          # the flags, and what each one does
 ```
 
 Live view:
 
 ```bash
-watch -n2 ./claude-ps.py --color
+watch -n2 claude-ps --color
 ```
 
 ## Orphans
@@ -186,6 +186,6 @@ The CWD column trims a leading project-hub prefix for compactness. The default i
 or more `--project-dir` flags:
 
 ```bash
-PROJECT_DIRS="~/projects-new/:~/work/" ./claude-ps.py
-./claude-ps.py --project-dir ~/projects-new/ --project-dir ~/work/
+PROJECT_DIRS="~/projects-new/:~/work/" claude-ps
+claude-ps --project-dir ~/projects-new/ --project-dir ~/work/
 ```
