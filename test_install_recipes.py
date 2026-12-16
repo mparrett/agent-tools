@@ -18,7 +18,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent
-TOOLS = sorted(p.name for p in (ROOT / "bin").iterdir())
+# Not bin/.run, the wrapper every command links to: `just link` globs bin/*.
+TOOLS = sorted(p.name for p in (ROOT / "bin").iterdir() if not p.name.startswith("."))
 SKILLS = sorted(p.name for p in (ROOT / "claude-code-skills").iterdir() if p.is_dir())
 
 pytestmark = pytest.mark.skipif(shutil.which("just") is None, reason="just not installed")
