@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """What Codex actually does when asked to "review this PR", read from its rollouts.
 
 Every Codex CLI session leaves a rollout under ~/.codex/sessions/YYYY/MM/DD/ that

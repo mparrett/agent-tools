@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "pyyaml>=6"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for skill-lint. Run via `uv run skill-lint/test_skill_lint.py` (or `just test`).
 
 The module filename has a hyphen, so it can't be imported by name — load it
@@ -16,17 +9,11 @@ which is the assertion that actually protects anything: a gate nothing is held
 to goes stale.
 """
 
-import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "skill_lint", Path(__file__).parent / "skill-lint.py"
-)
-sl = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(sl)
+import skill_lint as sl
 
 REPO = Path(__file__).resolve().parent.parent
 

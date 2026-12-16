@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for claude-down. Run via `uv run claude-down/test_claude_down.py` (or `just test`).
 
 Fake `claude` and `claude-ps` executables on PATH stand in for the real ones:
@@ -12,22 +5,15 @@ they serve fixture JSON and log every invocation, so the tests check what would
 be stopped, and in what order, without touching a live session.
 """
 
-import importlib.util
 import json
 import os
 import stat
 import sys
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
+import claude_down as cd
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "claude_down", Path(__file__).parent / "claude-down.py"
-)
-cd = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cd)
 
 FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, sys

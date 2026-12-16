@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Open htmldiff.html in the browser with two files or two URLs loaded.
 
 The page is the tool; this gets both sides into it without pasting. It copies

@@ -1,28 +1,14 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "rich"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for harness-ls. Run via `uv run harness-ls/test_harness_ls.py` (or `just test`).
 
 The module filename has a hyphen, so it can't be imported by name — load it from
 its path with importlib.
 """
 
-import importlib.util
 import json
 import sys
-from pathlib import Path
 
+import harness_ls as hl
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "harness_ls", Path(__file__).parent / "harness-ls.py"
-)
-hl = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(hl)
 
 
 @pytest.fixture

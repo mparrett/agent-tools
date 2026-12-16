@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """A work board kept as markdown cards on a git branch that is never merged.
 
 Each card is `cards/<subject>--<owner>.md`: YAML frontmatter and a short note.

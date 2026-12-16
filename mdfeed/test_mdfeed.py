@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.9"
-# dependencies = ["pytest", "mistune>=3.0.0"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for mdfeed (viewer) and mdfeed_write (PostToolUse hook).
 
 Run via `uv run mdfeed/test_mdfeed.py` (or `just test`).
@@ -705,7 +698,7 @@ def test_served_page_carries_the_diff_engine(server):
 
 
 def test_diff_engine_matches_htmldiff_section_one():
-    """mdfeed/htmldiff_engine.js is a copy of section 1 of htmldiff.html. Two
+    """mdfeed/mdfeed/htmldiff_engine.js is a copy of section 1 of htmldiff.html. Two
     copies exist because htmldiff.html must stay one self-contained file and
     mdfeed's CSP needs the engine inline; this is the drift check. Fix by
     copying whichever side changed on purpose over the other."""
@@ -716,9 +709,9 @@ def test_diff_engine_matches_htmldiff_section_one():
     # The slice ends in the blank line before section 2's banner; the file ends
     # in a single newline. Compare content, not the trailing whitespace.
     expected = page[start:end].rstrip("\n") + "\n"
-    actual = (here / "htmldiff_engine.js").read_text(encoding="utf-8")
+    actual = (here / "mdfeed" / "htmldiff_engine.js").read_text(encoding="utf-8")
     assert actual == expected, (
-        "mdfeed/htmldiff_engine.js drifted from htmldiff/htmldiff.html section 1"
+        "mdfeed/mdfeed/htmldiff_engine.js drifted from htmldiff/htmldiff.html section 1"
     )
 
 

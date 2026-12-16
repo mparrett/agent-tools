@@ -29,7 +29,7 @@ import pytest
 playwright_api = pytest.importorskip("playwright.sync_api", reason="playwright not installed")
 sync_playwright = playwright_api.sync_playwright
 
-SCRIPT = Path(__file__).resolve().parent / "preview-diff"
+SCRIPT = Path(__file__).resolve().parent / "preview_diff" / "preview-diff"
 
 # A plain unified diff: one file, context plus additions.
 BASIC_DIFF = """\

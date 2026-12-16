@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Archive oversized Claude Code transcripts, leaving a small stub in place.
 
   transcript-archive [--min-size 100M] [--idle-days 7] [--limit N] [SID...]
@@ -58,25 +57,10 @@ import sys
 import time
 import uuid as uuidlib
 
+# The directory names and stub detection the readers use, so archiver and
+# readers agree on both.
+import transcript_stubs as _ts
 
-def _load_transcript_stubs():
-    """transcript_stubs.py beside this file: the directory names and stub
-    detection the readers use, so archiver and readers agree on both. Found by
-    following this file's symlinks, so a bin/ link or an absolute path works."""
-    import importlib.util
-
-    here = os.path.dirname(os.path.realpath(__file__))
-    path = os.environ.get("TRANSCRIPT_STUBS_PATH") or os.path.join(here, "transcript_stubs.py")
-    if not os.path.isfile(path):
-        raise SystemExit(f"transcript-archive needs {path} from the same checkout")
-    spec = importlib.util.spec_from_file_location("transcript_stubs", path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("transcript_stubs", mod)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_ts = _load_transcript_stubs()
 CONFIG = str(_ts.config_dir())
 PROJECTS = str(_ts.projects_dir())
 ARCHIVE = str(_ts.archive_dir())
@@ -786,7 +770,9 @@ def cmd_list(archive):
             print(f"{sid[:8]}  restored {r['restoredAt'][:10]}  {r['transcript']}")
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
     if argv[:1] == ["restore"]:
         ap = argparse.ArgumentParser(prog="transcript-archive restore")
         ap.add_argument("sid")
@@ -865,4 +851,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

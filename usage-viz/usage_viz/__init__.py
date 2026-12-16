@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """usage-viz — standalone HTML reports of coding-agent usage.
 
   usage-viz daily [--breakdown] [--out-dir DIR] [--open]
@@ -28,31 +27,15 @@ import webbrowser
 from collections import Counter, defaultdict
 from pathlib import Path
 
+# Shared with claude-ls and claude-reel: the store and archive dirs, and zstd reading.
+import transcript_stubs as _ts
+
 HERE = Path(__file__).resolve().parent
 # v20 is the first ccusage that reports every agent (codex, gemini, grok, ...)
 # in one daily table; the 15.x global install reports Claude only.
 CCUSAGE = ["npx", "-y", "ccusage@20.0.26"]
 
 
-def _load_transcript_stubs():
-    """transcript-archive/transcript_stubs.py from this checkout, shared with
-    claude-ls and claude-reel: the store and archive dirs, and zstd reading."""
-    import importlib.util
-
-    if "transcript_stubs" in sys.modules:
-        return sys.modules["transcript_stubs"]
-    env = os.environ.get("TRANSCRIPT_STUBS_PATH")
-    path = Path(env) if env else HERE.parent / "transcript-archive" / "transcript_stubs.py"
-    if not path.is_file():
-        sys.exit(f"usage-viz needs {path} from the same agent-tools checkout (or set TRANSCRIPT_STUBS_PATH)")
-    spec = importlib.util.spec_from_file_location("transcript_stubs", path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["transcript_stubs"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_ts = _load_transcript_stubs()
 CLAUDE_PROJECTS = _ts.projects_dir()
 # An archiver may move old transcripts here as <key>/<sid>.jsonl.zst, leaving a
 # stub in the store (transcript-archive/FORMAT.md). Mirrors the store's layout.

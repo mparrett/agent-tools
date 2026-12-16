@@ -11,7 +11,7 @@ from http.server import HTTPServer
 from pathlib import Path
 
 import pytest
-import review_server as rs
+from preview_diff import review_server as rs
 
 PAGE = (
     "<!doctype html><html><body><h1>diff</h1>"

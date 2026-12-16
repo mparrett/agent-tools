@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["rich", "blessed", "zstandard; python_version < '3.14'"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """
 Claude conversation log viewer and search tool.
 
@@ -42,6 +35,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, TypeVar
 
+# Shared with claude-reel, usage-viz and the archiver, so all of them agree on the
+# stub format; one module per process, so claude-graph and workstream share its
+# caches with claude-ls.
+import transcript_stubs as _ts
 from blessed import Terminal
 from rich import box
 from rich.console import Console
@@ -1184,34 +1181,6 @@ def get_project_last_activity(project_dir: Path) -> float:
 # already compresses old rollouts to `.jsonl.zst`; `open_transcript` reads those
 # too.
 
-
-def _load_transcript_stubs():
-    """Load transcript-archive/transcript_stubs.py from this checkout by path: it
-    is another tool's file, and nothing here is installed as a package. One copy
-    per process, so claude-graph and workstream share its caches with claude-ls."""
-    import importlib.util
-
-    if "transcript_stubs" in sys.modules:
-        return sys.modules["transcript_stubs"]
-    env = os.environ.get("TRANSCRIPT_STUBS_PATH")
-    path = (
-        Path(env)
-        if env
-        else (Path(__file__).resolve().parent.parent / "transcript-archive" / "transcript_stubs.py")
-    )
-    if not path.is_file():
-        raise SystemExit(
-            f"claude-ls needs {path} from the same agent-tools checkout "
-            "(or set TRANSCRIPT_STUBS_PATH)"
-        )
-    spec = importlib.util.spec_from_file_location("transcript_stubs", path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["transcript_stubs"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_ts = _load_transcript_stubs()
 
 claude_projects_dir = _ts.projects_dir
 transcript_archive_dir = _ts.archive_dir
@@ -3495,7 +3464,7 @@ def iter_content_fragments(
 
 def iter_session_prose(file_path: Path) -> Iterator[Tuple[str, str]]:
     """Yield (role_tag, text) for prose fields in the session file."""
-    for role, text, _ts in iter_session_prose_timed(file_path):
+    for role, text, _when in iter_session_prose_timed(file_path):
         yield (role, text)
 
 
@@ -5404,7 +5373,7 @@ def _file_is_codex(file_path) -> bool:
 
 
 def _codex_iter_prose_entries(entries: List[Dict]) -> Iterator[Tuple[str, str]]:
-    for role, text, _ts in _codex_iter_prose_timed(entries):
+    for role, text, _when in _codex_iter_prose_timed(entries):
         yield (role, text)
 
 

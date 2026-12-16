@@ -1,4 +1,3 @@
-#!/usr/bin/env -S uv run --quiet --with rich python3
 """List running Claude processes with TTY, CWD, and resource usage."""
 
 import argparse

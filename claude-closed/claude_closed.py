@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.10"
-# dependencies = []
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """claude-closed — list recently closed Claude Code background sessions, with how to reopen each.
 
 In agent view, ctrl+x stops a session and ctrl+x twice removes it from the list.

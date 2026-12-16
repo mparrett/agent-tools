@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "rich", "blessed"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for claude-ls. Run via `uv run claude-ls/test_claude_ls.py` (or `just test`).
 
 The module filename has a hyphen, so it can't be imported by name — load it from
@@ -25,12 +18,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import claude_ls as cl
 import pytest
 from rich.console import Console
-
-_spec = importlib.util.spec_from_file_location("claude_ls", Path(__file__).parent / "claude-ls.py")
-cl = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cl)
 
 
 @pytest.fixture(autouse=True)

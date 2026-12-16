@@ -1,17 +1,9 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for claude-closed. Run via `uv run claude-closed/test_claude_closed.py` (or `just test`).
 
 A fake ~/.claude (daemon log plus transcripts) and a fake `claude` on PATH stand
 in for the real ones.
 """
 
-import importlib.util
 import json
 import os
 import stat
@@ -19,13 +11,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import claude_closed as cc
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "claude_closed", Path(__file__).parent / "claude-closed.py"
-)
-cc = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(cc)
 
 FAKE_CLAUDE = """#!/usr/bin/env python3
 import os, sys

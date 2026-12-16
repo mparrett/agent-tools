@@ -1,4 +1,3 @@
-#!/usr/bin/env -S uv run --quiet --with rich python3
 """Survey what lands in Claude Code's effective context, ranked by token cost.
 
 `du -sh` for the context window. Everything reported here is *predicted* by

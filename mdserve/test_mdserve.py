@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.9"
-# dependencies = ["pytest", "mistune>=3.0.0"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Characterization tests for mdserve.
 
 Run via `uv run mdserve/test_mdserve.py` (or `just test`).
@@ -485,13 +478,12 @@ def test_convert_single_file_shows_frontmatter_as_metadata(tmp_path):
 def test_render_frontmatter_is_identical_to_mdfeeds_copy():
     """The two copies have to stay identical, and nothing else enforces it.
 
-    Each tool is a standalone uv script with no importable common module, so the
-    helper is duplicated rather than shared -- the trade-off `_WRAPPER_TAGS`
+    The two tools share no common module, so the helper is duplicated rather than shared -- the trade-off `_WRAPPER_TAGS`
     makes in claude-ls, which is guarded the same way. Fixing one copy and not
     the other is invisible otherwise: both tools keep working, and only one
     renders frontmatter correctly.
     """
-    mdfeed_py = Path(__file__).resolve().parent.parent / "mdfeed" / "mdfeed.py"
+    mdfeed_py = Path(__file__).resolve().parent.parent / "mdfeed" / "mdfeed" / "__init__.py"
     assert _render_frontmatter_source(Path(mdserve.__file__)) == _render_frontmatter_source(
         mdfeed_py
     )

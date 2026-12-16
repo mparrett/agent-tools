@@ -7,19 +7,12 @@ its path with importlib. It goes into sys.modules before it runs because
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
+import codex_review_scan as crs
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "codex_review_scan", Path(__file__).resolve().parent / "codex-review-scan.py"
-)
-crs = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = crs
-_spec.loader.exec_module(crs)
 
 PROMPT_TEXT = (
     "# Personality\nBe brief.\n# Autonomy and persistence\n- review: evidence-backed response\n"

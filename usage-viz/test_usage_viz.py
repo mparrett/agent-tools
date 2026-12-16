@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "playwright"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for usage-viz: the pure helpers, and the daily page rendered in Chromium.
 
 The page is rendered from a synthetic payload, not from ccusage, so the suite needs
@@ -17,27 +10,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.machinery
-import importlib.util
 import subprocess
 from pathlib import Path
 
 import pytest
+import usage_viz as uv
 from playwright.sync_api import sync_playwright
-
-HERE = Path(__file__).resolve().parent
-
-
-def _load():
-    # The script has no .py extension, so spec_from_file_location needs a loader.
-    loader = importlib.machinery.SourceFileLoader("usage_viz", str(HERE / "usage-viz"))
-    spec = importlib.util.spec_from_loader("usage_viz", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
-
-
-uv = _load()
 
 
 @pytest.mark.parametrize(

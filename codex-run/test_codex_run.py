@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for codex-run.
 
 `codex` is stubbed with a shell script on PATH that records its argv and its
@@ -29,7 +22,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SCRIPT = HERE / "codex-run"
+SCRIPT = HERE / "codex_run" / "codex-run"
 
 FAKE_CODEX = textwrap.dedent(
     """\
@@ -265,10 +258,13 @@ class CodexRunTest(unittest.TestCase):
     def test_review_prompt_names_the_shared_rubric(self) -> None:
         # A plain `codex exec` turn gets no review rubric of its own, so the
         # prompt has to name one -- and the one in this repo, not a paraphrase.
-        rubric = SCRIPT.parent.parent / "claude-code-skills/pr-shepherd/references/review-rubric.md"
-        self.assertTrue(rubric.is_file())
+        # The copy beside the script is a link to it in a clone, and the
+        # file itself in an installed package.
+        shared = SCRIPT.parents[2] / "claude-code-skills/pr-shepherd/references/review-rubric.md"
+        rubric = SCRIPT.parent.resolve() / "review-rubric.md"
+        self.assertEqual(rubric.resolve(), shared.resolve())
         out = self.env.run("review", "demo", "3", "--dry-run").stdout
-        self.assertIn(f"review rubric at {rubric.resolve()}.", out)
+        self.assertIn(f"review rubric at {rubric}.", out)
         # The checkout is not the PR's branch; without this Codex can review main.
         self.assertIn("with `gh`", out)
 
@@ -542,12 +538,14 @@ class CodexRunTest(unittest.TestCase):
     def test_review_local_renders_preview_and_diff(self) -> None:
         if (
             shutil.which("preview-diff") is None
-            and not (HERE.parent / "preview-diff" / "preview-diff").exists()
+            and not (HERE.parent / "preview-diff" / "preview_diff" / "preview-diff").exists()
         ):
             self.skipTest("preview-diff not available")
         (self.env.repo / "a.txt").write_text("one\ntwo\n")
         _git(self.env.repo, "commit", "-qam", "second")
-        env = {"PATH": f"{self.env.bin}:{HERE.parent / 'preview-diff'}:{os.environ['PATH']}"}
+        env = {
+            "PATH": f"{self.env.bin}:{HERE.parent / 'preview-diff' / 'preview_diff'}:{os.environ['PATH']}"
+        }
         proc = self.env.run("review-local", "demo", "HEAD~1", "HEAD", "--dry-run", env=env)
         out = proc.stdout
         self.assertIn("HEAD~1...HEAD", out)
@@ -573,7 +571,7 @@ class CodexRunTest(unittest.TestCase):
         """
         if (
             shutil.which("preview-diff") is None
-            and not (HERE.parent / "preview-diff" / "preview-diff").exists()
+            and not (HERE.parent / "preview-diff" / "preview_diff" / "preview-diff").exists()
         ):
             self.skipTest("preview-diff not available")
         # main moves ahead with a file the feature branch never sees.
@@ -586,7 +584,9 @@ class CodexRunTest(unittest.TestCase):
         _git(self.env.repo, "add", "feat_only.txt")
         _git(self.env.repo, "commit", "-qm", "feature work")
 
-        env = {"PATH": f"{self.env.bin}:{HERE.parent / 'preview-diff'}:{os.environ['PATH']}"}
+        env = {
+            "PATH": f"{self.env.bin}:{HERE.parent / 'preview-diff' / 'preview_diff'}:{os.environ['PATH']}"
+        }
         proc = self.env.run("review-local", "demo", "main", "feat", env=env)
         run_id = self.env.run_id(proc)
         self.env.run("wait", run_id, "--timeout", "20")
@@ -596,7 +596,9 @@ class CodexRunTest(unittest.TestCase):
         self.assertNotIn("base_only.txt", diff)
 
     def test_review_local_with_no_diff_is_an_error(self) -> None:
-        env = {"PATH": f"{self.env.bin}:{HERE.parent / 'preview-diff'}:{os.environ['PATH']}"}
+        env = {
+            "PATH": f"{self.env.bin}:{HERE.parent / 'preview-diff' / 'preview_diff'}:{os.environ['PATH']}"
+        }
         proc = self.env.run(
             "review-local", "demo", "HEAD", "HEAD", "--dry-run", env=env, check=False
         )

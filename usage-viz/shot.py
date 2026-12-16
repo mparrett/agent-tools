@@ -1,9 +1,3 @@
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["playwright"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Render check for usage-viz pages: light, dark, and phone-width screenshots,
 failing on console errors or horizontal overflow.
 

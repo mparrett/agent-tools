@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.9"
-# dependencies = ["pytest", "playwright", "mistune>=3.0.0"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Browser tests for the two ways `mdfeed open` steers the viewer.
 
 Both live entirely in the page's inline script, and neither can be checked

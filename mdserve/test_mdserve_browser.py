@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.9"
-# dependencies = ["pytest", "playwright", "mistune>=3.0.0"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Browser tests for mdserve's Content-Security-Policy.
 
 The CSP is the one part of mdserve that no file-level assertion can check. A

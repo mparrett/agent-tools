@@ -1,10 +1,3 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pytest", "pyyaml"]
-# [tool.uv]
-# exclude-newer = "2026-12-01T00:00:00Z"
-# ///
 """Tests for board. Run via `uv run board/test_board.py` (or `just test`).
 
 Each test gets a bare repository as the remote and clones of it, so pushes,
@@ -12,7 +5,6 @@ races and force-with-lease run against real git.
 """
 
 import datetime as dt
-import importlib.util
 import os
 import subprocess
 import sys
@@ -21,10 +13,9 @@ from pathlib import Path
 
 import pytest
 
+import board
+
 SCRIPT = Path(__file__).parent / "board.py"
-_spec = importlib.util.spec_from_file_location("board", SCRIPT)
-board = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(board)
 
 CONFIG = """\
 title: Test board

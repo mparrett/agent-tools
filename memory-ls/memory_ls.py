@@ -1,4 +1,3 @@
-#!/usr/bin/env -S uv run --quiet --with rich python3
 """Scan Claude Code's auto-memory store for advice that has gone wrong.
 
 Not a tidiness linter. Scoped against a real store (50 projects, 327 entries),

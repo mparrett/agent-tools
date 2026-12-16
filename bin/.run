@@ -1,0 +1,25 @@
+#!/bin/sh
+# Every command in bin/ is a link to this file. It runs the command of the same
+# name from this clone's .venv, which `uv sync` builds and keeps current, so a
+# link to bin/ in ~/bin (`just link ~/bin`) keeps working as the clone moves on.
+#
+# The name comes from $0, the link that was called. The links are resolved by
+# hand to find the clone, because BSD readlink has no -f and this file is
+# itself expected to be linked again from ~/bin.
+name=$(basename "$0")
+src=$0
+while [ -L "$src" ]; do
+    dir=$(cd -P "$(dirname "$src")" && pwd)
+    src=$(readlink "$src")
+    case $src in
+        /*) ;;
+        *) src=$dir/$src ;;
+    esac
+done
+root=$(cd -P "$(dirname "$src")/.." && pwd)
+exe=$root/.venv/bin/$name
+if [ ! -x "$exe" ]; then
+    echo "$name: no $exe; run 'uv sync' in $root to build the tools' environment" >&2
+    exit 127
+fi
+exec "$exe" "$@"
