@@ -115,6 +115,10 @@ script_dir="$(cd -P "$(dirname "$src")" && pwd)"
 # base64'd so it embeds as a data: URL <script> with no build step at runtime.
 md_b64="$script_dir/vendor/micromd.min.js.b64"
 review_server="$script_dir/review_server.py"
+# The interpreter for --serve and --review. The installed `preview-diff` entry
+# point passes its own, which is known to work; run as a bare script, it is
+# whatever python3 PATH finds.
+python="${PREVIEW_DIFF_PYTHON:-python3}"
 
 git_repo() { git -C "$repo" "$@"; }
 
@@ -131,7 +135,7 @@ find_free_port() {
 [[ $from_diff -eq 1 ]] || git_repo rev-parse --git-dir >/dev/null 2>&1 || { echo "preview-diff: $repo is not a git repo" >&2; exit 1; }
 [[ -n "$body_file" && ! -f "$body_file" ]] && { echo "preview-diff: no such body file: $body_file" >&2; exit 1; }
 if [[ $review -eq 1 ]]; then
-  command -v python3 >/dev/null || { echo "preview-diff: --review needs python3" >&2; exit 1; }
+  command -v "$python" >/dev/null || { echo "preview-diff: --review needs python3" >&2; exit 1; }
   [[ -f "$review_server" ]] || { echo "preview-diff: missing review server: $review_server" >&2; exit 1; }
 fi
 
@@ -1333,7 +1337,7 @@ JS
 # process open (Ctrl-C to stop). Emitting an http:// URL instead of a file path
 # sidesteps the abbreviated-path linkify problem entirely.
 if [[ $serve -eq 1 ]]; then
-  command -v python3 >/dev/null || { echo "preview-diff: --serve needs python3" >&2; exit 1; }
+  command -v "$python" >/dev/null || { echo "preview-diff: --serve needs python3" >&2; exit 1; }
   dir="$(dirname "$out")"; file="$(basename "$out")"
   [[ "$file" == "index.html" ]] && urlpath="" || urlpath="$file"
 
@@ -1358,9 +1362,9 @@ if [[ $serve -eq 1 ]]; then
   # on the failed bind, and the printed URL would point at the wrong service.
   start_server() {
     if [[ $review -eq 1 ]]; then
-      python3 "$review_server" --port "$1" --bind 127.0.0.1 "${review_args[@]}" >&2 &
+      "$python" "$review_server" --port "$1" --bind 127.0.0.1 "${review_args[@]}" >&2 &
     else
-      python3 -m http.server "$1" --bind 127.0.0.1 --directory "$dir" >/dev/null 2>&1 &
+      "$python" -m http.server "$1" --bind 127.0.0.1 --directory "$dir" >/dev/null 2>&1 &
     fi
     srv=$!
     # Re-state the temp-diff cleanup: this trap replaces the one set above.
