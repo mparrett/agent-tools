@@ -50,8 +50,9 @@ export PATH="$PWD/bin:$PATH"      # or: just link ~/bin
 ```
 
 `bin/` holds one link per command, each running that command from the clone's
-`.venv`, so a `git pull` followed by `uv sync --locked` updates every tool. `just
-sync` does both, for a clone you only read from.
+`.venv`. After a `git pull` that changed `uv.lock` or `pyproject.toml`, the next
+command run through `bin/` runs `uv sync --locked` first, so a pull is all an
+update takes.
 
 **With uv's tool installer**, into an environment of their own with the commands
 in `~/.local/bin`:
