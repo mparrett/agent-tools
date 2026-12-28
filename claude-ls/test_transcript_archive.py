@@ -428,3 +428,14 @@ def test_errors_outside_archives_still_fail():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, *sys.argv[1:]]))
+
+
+def test_direct_reads_an_archived_sessions_messages_and_answers(store):
+    projects, archive = store
+    stub = _stub(projects, _archive(archive))
+    with cl.open_transcript(stub) as fh:
+        want = [t for t in map(cl._typed_message, map(json.loads, fh)) if t]
+    got = cl._direct_messages(stub, 0)
+    assert len(want) > 1  # the stub alone holds only the first
+    assert [m.text for m in got] == want
+    assert got[0].reply

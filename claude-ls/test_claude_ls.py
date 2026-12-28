@@ -4784,6 +4784,43 @@ def test_direct_marks_only_a_background_agents_first_prompt_as_launch(tmp_path):
     ]
 
 
+def test_direct_reads_past_a_compaction_summary_stamped_before_the_window(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("use the v2 API", "2026-11-18T10:00:00Z", **_HUMAN),
+            _said("done", "2026-11-18T10:05:00Z"),
+            _sent_user("a summary", "2026-11-18T07:00:00Z", isCompactSummary=True),
+            _said("carrying on", "2026-11-18T10:31:00Z"),
+        ],
+    )
+    (m,) = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert (m.text, m.reply) == ("use the v2 API", "carrying on")
+
+
+def test_direct_lists_a_forks_copied_messages_once_under_the_parent(tmp_path, monkeypatch, capsys):
+    now = datetime.now().astimezone().isoformat()
+    base = tmp_path / "projects"
+    (base / "-x").mkdir(parents=True)
+    copied = _sent_user("shared", now, uuid="u1", **_HUMAN)
+    # The fork's name sorts first, so only the fork check can order the two.
+    _sent_jsonl(base / "-x" / "aaaa-fork.jsonl", [copied, _sent_user("fork only", now, uuid="u2")])
+    _sent_jsonl(base / "-x" / "bbbb-parent.jsonl", [copied])
+    monkeypatch.setattr(cl, "_live_registry", lambda: [])
+    monkeypatch.setattr(cl, "is_fork", lambda sid: sid == "aaaa-fork")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_PID", raising=False)
+
+    def listed():
+        _direct(base, "--json")
+        return sorted((m["session_id"], m["text"]) for m in json.loads(capsys.readouterr().out))
+
+    assert listed() == [("aaaa-fork", "fork only"), ("bbbb-parent", "shared")]
+    # From inside the parent, what the fork copied from it is not news.
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "bbbb-parent")
+    assert listed() == [("aaaa-fork", "fork only")]
+
+
 def _direct_store(tmp_path, monkeypatch):
     now = datetime.now().astimezone()
     ts = lambda mins: (now - timedelta(minutes=mins)).isoformat()  # noqa: E731

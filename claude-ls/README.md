@@ -203,6 +203,8 @@ claude-ls direct 1a2b3c4d billing --full   these agents only, text uncut
 - **Left out** — messages from other agents, slash commands, `!` commands, and the
   session running the command (`--include-self` adds it). Claude sessions only, not
   Codex.
+- **Forks** — a forked session's transcript opens with a copy of its parent's, so a
+  message found in both is listed once, under the parent.
 - **Window** — `--since` takes `30m`, `12h`, `2d`, `today`, `yesterday`, a date or a
   local date and time. `-p` narrows by the directory the session worked in.
 

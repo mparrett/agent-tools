@@ -8664,6 +8664,7 @@ class DirectMessage:
     context: str  # what the agent had just said, when `text` is small talk
     launch: bool  # a background agent's first prompt, which another agent may have written
     transcript: str
+    uuid: str  # the record's own id, which a copy in a forked session shares
 
 
 def _typed_message(rec: Dict) -> str:
@@ -8702,63 +8703,101 @@ def _typed_message(rec: Dict) -> str:
     return text
 
 
-def _direct_messages(path: Path, since: float) -> List[DirectMessage]:
-    """Messages a person sent this session at or after `since`, oldest first.
+def _last_prose(lines: List[str]) -> str:
+    """The newest prose among raw transcript lines from the agent, or ''."""
+    for line in reversed(lines):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict) or rec.get("type") != "assistant" or rec.get("isSidechain"):
+            continue
+        msg = rec.get("message")
+        text = _extract_text(msg.get("content") or "").strip() if isinstance(msg, dict) else ""
+        if text:
+            return text
+    return ""
 
-    Read backwards, so a long transcript costs only its recent end. Going that way,
-    the first prose met before each message is the last thing the agent said in
-    answer to it."""
+
+def _direct_messages(path: Path, since: float) -> List[DirectMessage]:
+    """Messages a person sent this session at or after `since`, in transcript order.
+
+    Reads the whole file. Stopping at the first record older than `since` loses
+    messages: a compaction summary is written late with an old timestamp, so the
+    records are not in time order. Lines are parsed only when they can matter."""
     out: List[DirectMessage] = []
-    later = ""  # the agent's latest prose between here and the message after this point
-    wants_context: Optional[DirectMessage] = None
-    for rec in _lines_backward(path, b'"timestamp"'):
-        kind = rec.get("type")
-        if kind not in ("user", "assistant", "attachment"):
-            continue
-        if kind == "assistant":
-            if rec.get("isSidechain") or (later and not wants_context):
-                continue
-            msg = rec.get("message")
-            text = _extract_text(msg.get("content") or "").strip() if isinstance(msg, dict) else ""
-            if text:
-                later = later or text
-                if wants_context:
-                    wants_context.context = text
-                    wants_context = None
-        when = _parse_ts(rec.get("timestamp") or "")
-        # The window is closed, but its oldest message may still need its question.
-        past = when is not None and when.timestamp() < since
-        if past and not wants_context:
-            break
-        if kind == "assistant":
-            continue
-        text = _typed_message(rec)
-        if not text:
-            continue
-        if past or when is None:
-            break
-        turn = rec.get("turnPosition")
-        wants_context = None
-        out.append(
-            DirectMessage(
-                session_id=rec.get("sessionId") or path.stem,
-                name="",
-                cwd=rec.get("cwd") or "",
-                sent_at=when.astimezone().isoformat(timespec="seconds"),
-                text=text,
-                reply=later,
-                context="",
-                launch=rec.get("sessionKind") == "bg"
-                and isinstance(turn, dict)
-                and turn.get("promptIndex") == 1,
-                transcript=str(path),
-            )
-        )
-        later = ""
-        if _is_small_talk(text):
-            wants_context = out[-1]
-    out.reverse()
+    said: List[str] = []  # raw lines from the agent since the last message, unparsed
+    open_msg: Optional[DirectMessage] = None  # waiting for the prose that answers it
+    try:
+        with open_transcript(path, errors="replace") as fh:
+            for line in fh:
+                if '"assistant"' in line:
+                    if '"text"' in line:
+                        said.append(line)
+                    continue
+                if '"user"' not in line and '"queued_command"' not in line:
+                    continue
+                if '"tool_result"' in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                text = _typed_message(rec) if isinstance(rec, dict) else ""
+                if not text:
+                    continue
+                if open_msg:
+                    open_msg.reply = _last_prose(said)
+                    open_msg = None
+                when = _parse_ts(rec.get("timestamp") or "")
+                if when is not None and when.timestamp() >= since:
+                    turn = rec.get("turnPosition")
+                    open_msg = DirectMessage(
+                        session_id=path.stem,
+                        name="",
+                        cwd=rec.get("cwd") or "",
+                        sent_at=when.astimezone().isoformat(timespec="seconds"),
+                        text=text,
+                        reply="",
+                        context=_last_prose(said) if _is_small_talk(text) else "",
+                        launch=rec.get("sessionKind") == "bg"
+                        and isinstance(turn, dict)
+                        and turn.get("promptIndex") == 1,
+                        transcript=str(path),
+                        uuid=rec.get("uuid") or "",
+                    )
+                    out.append(open_msg)
+                said = []
+    except OSError as exc:
+        print(f"claude-ls: skipped {path.name}: {exc}", file=sys.stderr)
+    if open_msg:
+        open_msg.reply = _last_prose(said)
     return out
+
+
+def _drop_copied_messages(
+    found: List[Tuple[Path, List[DirectMessage]]], me: Optional[str]
+) -> List[Tuple[Path, List[DirectMessage]]]:
+    """Each message once, under the session it was typed to. A fork's transcript
+    opens with a copy of its parent's records, uuids included. What the calling
+    session (`me`) holds a copy of, it already knows, so that goes too."""
+
+    def age(path: Path) -> Tuple[bool, bool, float]:
+        try:
+            st = path.stat()
+        except OSError:
+            return (path.stem != me, True, 0.0)
+        # Linux has no birth time here; the mtime then only breaks a tie.
+        return (path.stem != me, is_fork(path.stem), getattr(st, "st_birthtime", st.st_mtime))
+
+    seen: Set[str] = set()
+    kept = []
+    for path, msgs in sorted(found, key=lambda f: age(f[0])):
+        mine = [m for m in msgs if not m.uuid or m.uuid not in seen]
+        seen.update(m.uuid for m in msgs if m.uuid)
+        if path.stem != me:
+            kept.append((path, mine))
+    return kept
 
 
 def _parse_since_arg(value: str) -> float:
@@ -8784,20 +8823,17 @@ def direct_mode(args, console: Optional[Console]):
     since = _parse_since_arg(args.since)
     me = None if args.include_self else _me_session_id(_live_registry())
     # A message in the window was written in the window, so an older file has none.
-    paths = [
-        r.path
-        for r in iter_session_refs(args.base_dir, per_project=None)
-        if r.mtime >= since and r.path.stem != me
-    ]
+    paths = [r.path for r in iter_session_refs(args.base_dir, per_project=None) if r.mtime >= since]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         found = list(pool.map(lambda p: (p, _direct_messages(p, since)), paths))
+    found = _drop_copied_messages(found, me)
     groups: List[List[DirectMessage]] = []
     for path, msgs in found:
         if not msgs:
             continue
         name = session_name(path)
         for m in msgs:
-            m.session_id, m.name = path.stem, name
+            m.name = name
         if args.project and not any(args.project.lower() in m.cwd.lower() for m in msgs):
             continue
         if args.sessions and not any(
