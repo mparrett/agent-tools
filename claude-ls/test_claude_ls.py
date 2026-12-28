@@ -4672,6 +4672,248 @@ def _sent_user(text, ts, **extra):
     return {"type": "user", "timestamp": ts, "message": {"content": text}, **extra}
 
 
+def _said(text, ts, **extra):
+    msg = {"content": [{"type": "text", "text": text}]}
+    return {"type": "assistant", "timestamp": ts, "message": msg, **extra}
+
+
+def _queued(text, ts, kind="human", **att):
+    att = {"type": "queued_command", "prompt": text, "origin": {"kind": kind}, **att}
+    return {"type": "attachment", "timestamp": ts, "attachment": att}
+
+
+def _epoch(ts):
+    return cl._parse_ts(ts).timestamp()
+
+
+_HUMAN = {"origin": {"kind": "human"}}
+
+
+def test_direct_pairs_each_message_with_the_answer_before_the_next(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("too old", "2026-11-18T08:00:00Z", **_HUMAN),
+            _said("old answer", "2026-11-18T08:01:00Z"),
+            _sent_user("fix the login", "2026-11-18T10:00:00Z", **_HUMAN),
+            _said("looking", "2026-11-18T10:01:00Z"),
+            _said("subagent chatter", "2026-11-18T10:02:00Z", isSidechain=True),
+            _said("fixed it", "2026-11-18T10:03:00Z"),
+            _queued("and the logout", "2026-11-18T10:04:00Z"),
+            {
+                "type": "assistant",
+                "timestamp": "2026-11-18T10:05:00Z",
+                "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {}}]},
+            },
+        ],
+    )
+    got = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert [(m.text, m.reply, m.context) for m in got] == [
+        ("fix the login", "fixed it", ""),
+        ("and the logout", "", ""),
+    ]
+
+
+def test_direct_gives_a_bare_yes_the_question_even_from_before_the_window(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _said("Should I push it?", "2026-11-18T08:00:00Z"),
+            _sent_user("yes", "2026-11-18T10:00:00Z", **_HUMAN),
+            _said("pushed", "2026-11-18T10:01:00Z"),
+        ],
+    )
+    (m,) = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert (m.text, m.reply, m.context) == ("yes", "pushed", "Should I push it?")
+
+
+def test_direct_does_not_borrow_a_question_from_before_an_earlier_message(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _said("an unrelated remark", "2026-11-18T08:00:00Z"),
+            _sent_user("do the thing", "2026-11-18T08:30:00Z", **_HUMAN),
+            _sent_user("ok", "2026-11-18T10:00:00Z", **_HUMAN),
+        ],
+    )
+    (m,) = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert m.context == ""
+
+
+def test_direct_leaves_out_everything_a_person_did_not_type(tmp_path):
+    ts = "2026-11-18T10:00:00Z"
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("from a peer", ts, origin={"kind": "peer"}),
+            _sent_user("scripted claude -p", ts, entrypoint="sdk-cli"),
+            _sent_user("Another Claude session sent a message:\nhi", ts),
+            _sent_user("<task-notification>x", ts, origin={"kind": "task-notification"}),
+            _sent_user("<command-message>loop</command-message>", ts),
+            _sent_user("<bash-input>git push</bash-input>", ts),
+            _sent_user("[Request interrupted by user]", ts),
+            _sent_user("summary", ts, isCompactSummary=True),
+            _sent_user([{"type": "tool_result", "content": "x"}], ts),
+            _queued("peer, queued", ts, kind="peer"),
+            _queued("no origin", ts, origin=None),
+            _queued("meta", ts, isMeta=True),
+            {"type": "attachment", "timestamp": ts, "attachment": {"type": "file"}},
+            _sent_user("typed before origin existed", ts),
+            _sent_user("[Image #1]", ts, **_HUMAN),
+        ],
+    )
+    got = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert [m.text for m in got] == ["typed before origin existed", "[Image #1]"]
+
+
+def test_direct_marks_only_a_background_agents_first_prompt_as_launch(tmp_path):
+    ts = "2026-11-18T10:00:00Z"
+    first, second = {"promptIndex": 1}, {"promptIndex": 2}
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("bg first", ts, sessionKind="bg", turnPosition=first, **_HUMAN),
+            _sent_user("bg second", ts, sessionKind="bg", turnPosition=second, **_HUMAN),
+            _sent_user("interactive first", ts, turnPosition=first, **_HUMAN),
+        ],
+    )
+    got = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert [(m.text, m.launch) for m in got] == [
+        ("bg first", True),
+        ("bg second", False),
+        ("interactive first", False),
+    ]
+
+
+def test_direct_reads_past_a_compaction_summary_stamped_before_the_window(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("use the v2 API", "2026-11-18T10:00:00Z", **_HUMAN),
+            _said("done", "2026-11-18T10:05:00Z"),
+            _sent_user("a summary", "2026-11-18T07:00:00Z", isCompactSummary=True),
+            _said("carrying on", "2026-11-18T10:31:00Z"),
+        ],
+    )
+    (m,) = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    assert (m.text, m.reply) == ("use the v2 API", "carrying on")
+
+
+def test_direct_answer_ends_where_another_sessions_turn_begins(tmp_path):
+    ts = "2026-11-18T10:00:00Z"
+    peer = {"kind": "peer"}
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("which API?", ts, **_HUMAN),
+            _said("checking", ts),
+            _sent_user("report", ts, isMeta=True, origin={**peer, "handback": True}),
+            _queued("queued by a peer", ts, kind="peer"),
+            _said("v2, because it pages", ts),
+            _sent_user("run the tests", ts, isMeta=True, origin=peer),
+            _said("Acknowledged, starting the tests", ts),
+            _sent_user("thanks for that, and the docs?", ts, **_HUMAN),
+            _sent_user("one more from a peer", ts, isMeta=True, origin=peer),
+            _said("docs done", ts),
+        ],
+    )
+    got = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    # The second message had no answer when the peer wrote, so it stays open.
+    assert [m.reply for m in got] == ["v2, because it pages", "docs done"]
+
+
+def test_direct_lists_a_forks_copied_messages_once_under_the_parent(tmp_path, monkeypatch, capsys):
+    now = datetime.now().astimezone().isoformat()
+    base = tmp_path / "projects"
+    (base / "-x").mkdir(parents=True)
+    copied = _sent_user("shared", now, uuid="u1", **_HUMAN)
+    # The fork's name sorts first, so only the fork check can order the two.
+    _sent_jsonl(base / "-x" / "aaaa-fork.jsonl", [copied, _sent_user("fork only", now, uuid="u2")])
+    _sent_jsonl(base / "-x" / "bbbb-parent.jsonl", [copied])
+    monkeypatch.setattr(cl, "_live_registry", lambda: [])
+    monkeypatch.setattr(cl, "is_fork", lambda sid: sid == "aaaa-fork")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_PID", raising=False)
+
+    def listed():
+        _direct(base, "--json")
+        return sorted((m["session_id"], m["text"]) for m in json.loads(capsys.readouterr().out))
+
+    assert listed() == [("aaaa-fork", "fork only"), ("bbbb-parent", "shared")]
+    # From inside the parent, what the fork copied from it is not news.
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "bbbb-parent")
+    assert listed() == [("aaaa-fork", "fork only")]
+
+
+def _direct_store(tmp_path, monkeypatch):
+    now = datetime.now().astimezone()
+    ts = lambda mins: (now - timedelta(minutes=mins)).isoformat()  # noqa: E731
+    base = tmp_path / "projects"
+    for sid, name, cwd, mins in (
+        ("aaaaaaaa-1", "billing", "/x/shop", 30),
+        ("bbbbbbbb-2", "search page", "/x/web", 5),
+        ("cccccccc-3", "coordinator", "/x", 1),
+    ):
+        d = base / cwd.replace("/", "-")
+        d.mkdir(parents=True)
+        _sent_jsonl(
+            d / f"{sid}.jsonl",
+            [
+                {"type": "custom-title", "customTitle": name},
+                _sent_user(f"ask {name}", ts(mins), cwd=cwd, **_HUMAN),
+                _said("line one\nline two", ts(mins - 0.5)),
+            ],
+        )
+    monkeypatch.setattr(cl, "_live_registry", lambda: [])
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "cccccccc-3")
+    return base
+
+
+def _direct(base, *argv):
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "argv", ["claude-ls", "--base-dir", str(base), "direct", *argv])
+        args = cl.parse_args()
+    cl.direct_mode(args, None)
+
+
+def test_direct_mode_lists_newest_agent_first_without_itself(tmp_path, monkeypatch, capsys):
+    base = _direct_store(tmp_path, monkeypatch)
+    _direct(base)
+    out = capsys.readouterr().out
+    assert "2 messages to 2 agents" in out
+    assert out.index("search page") < out.index("billing")
+    assert "coordinator" not in out
+    assert "‹ line one line two" in out
+    _direct(base, "--include-self", "--full")
+    out = capsys.readouterr().out
+    assert "ask coordinator" in out and "line one line two" not in out
+
+
+def test_direct_mode_filters_and_json(tmp_path, monkeypatch, capsys):
+    base = _direct_store(tmp_path, monkeypatch)
+
+    def names(*argv):
+        _direct(base, "--json", *argv)
+        return [m["name"] for m in json.loads(capsys.readouterr().out)]
+
+    assert names() == ["search page", "billing"]
+    assert names("aaaa") == names("BILL") == names("-p", "shop") == ["billing"]
+    assert names("--since", "10m") == ["search page"]
+    assert names("nothing-like-it") == []
+
+
+def test_parse_since_arg_takes_minutes_hours_and_times(capsys):
+    now = time.time()
+    assert abs(cl._parse_since_arg("30m") - (now - 1800)) < 5
+    assert abs(cl._parse_since_arg("2h") - (now - 7200)) < 5
+    assert cl._parse_since_arg("2026-01-15T09:30") == datetime(2026, 1, 15, 9, 30).timestamp()
+    assert cl._parse_since_arg("2026-01-15T09:30Z") == _epoch("2026-01-15T09:30:00Z")
+    assert cl._parse_since_arg("2026-01-15") == datetime(2026, 1, 15).timestamp()
+    for bad in ("soon", "2026-01-15T99:99", ""):
+        with pytest.raises(SystemExit):
+            cl._parse_since_arg(bad)
+
+
 def test_last_sent_skips_tool_results_meta_and_wrappers(tmp_path):
     f = _sent_jsonl(
         tmp_path / "s.jsonl",
