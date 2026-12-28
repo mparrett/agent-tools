@@ -4902,6 +4902,49 @@ def test_direct_mode_filters_and_json(tmp_path, monkeypatch, capsys):
     assert names("nothing-like-it") == []
 
 
+def test_direct_header_is_one_color_and_a_bar_only_when_asked(tmp_path, monkeypatch):
+    base = _direct_store(tmp_path, monkeypatch)
+    args = SimpleNamespace(
+        base_dir=str(base), since="12h", include_self=False, project=None, sessions=[],
+        json=False, full=False, no_color=False, session_colors=False,
+    )  # fmt: skip
+
+    def shown(width=60, **console):
+        out = io.StringIO()
+        cl.direct_mode(args, Console(file=out, width=width, **console))
+        return [ln for ln in out.getvalue().splitlines() if "search page" in ln][0]
+
+    line = shown(force_terminal=True, color_system="256")
+    assert "\x1b[1;38;5;141mbbbbbbbb  search page\x1b[0m" in line and "48;5;" not in line
+    args.session_colors = True
+    bar = shown(force_terminal=True, color_system="256")
+    assert "\x1b[30;48;5;" in bar and len(cl.strip_ansi(bar)) == 60
+    piped = shown(force_terminal=False)
+    assert "\x1b" not in piped and piped == piped.rstrip()
+    # Too narrow for the header: cut to fit, unless --full asked for all of it.
+    assert "/x/web" not in shown(width=26, force_terminal=True)
+    args.full = True
+    assert "/x/web" in cl.strip_ansi(shown(width=26, force_terminal=True))
+
+
+def test_session_color_is_the_chosen_one_else_picked_and_unlike_the_one_above(tmp_path):
+    def colored(*names):
+        recs = [{"type": "agent-color", "agentColor": n} for n in names]
+        return _sent_jsonl(tmp_path / "s.jsonl", [*recs, _said("agent-color", "x")])
+
+    pink = cl._SESSION_COLORS["pink"]
+    assert cl._session_color(colored("green", "pink")) == pink
+    assert cl._session_color(colored("pink"), avoid=pink) == pink
+    far = colored("pink")
+    with open(far, "a") as fh:
+        fh.write((json.dumps(_said("x" * 1000, "x")) + "\n") * 5000)
+    assert far.stat().st_size > cl._NAME_MAX_BYTES and cl._session_color(far) == pink
+    picked = cl._session_color(colored())
+    assert picked == cl._session_color(colored("pink", "default"))
+    assert picked in cl._SESSION_COLORS.values()
+    assert cl._session_color(colored(), avoid=picked) != picked
+
+
 def test_parse_since_arg_takes_minutes_hours_and_times(capsys):
     now = time.time()
     assert abs(cl._parse_since_arg("30m") - (now - 1800)) < 5
