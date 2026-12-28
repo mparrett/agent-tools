@@ -68,6 +68,7 @@ cautions and proceeds — a transcript is equally warm right after you quit.
 - `pending` — sessions waiting on user input or a permission prompt; `pending --json` includes each session's real `cwd` and `git_branch` (read from the transcript), so callers can join a waiting session to a process by path, and the full `session_id` (the listing abbreviates it for display, the JSON does not — it is a join key)
 - `activity` — recent session activity
 - `agents` — Claude Code's agent list with start, idle, your last message, checkout and gist; search, sort and filter it (see [Agents](#agents-which-one-was-i-talking-to))
+- `direct` — what you typed to each agent since a given time, and what it answered (see [Direct](#direct-what-did-i-say-to-the-others))
 - `who` — the live fleet, grouped by repo: tmux pane, checkout @ branch, taken from where the session's edits land rather than where it launched (a session started in the main checkout and working in a worktree shows the worktree; two live sessions editing one checkout are marked `!`), busy/idle status, model, topic, last prompt, files touched. From inside a session, `who --me` shows that session and its repo-mates, resolved from `CLAUDE_CODE_SESSION_ID` (or the process ancestry). `who --json` is the form a hook consumes. Reads Claude Code's own `~/.claude/sessions/<pid>.json` registry, so nothing has to be posted and nothing goes stale. A pane that has been `/clear`ed shows `cleared from <id> · N sessions in this pane`
 - `resume` — print the `cd` into a session's anchoring dir and the `claude -r` that resumes it, for your shell to run (`--exec` runs them itself, but under `uv` the `cd` can't move your shell). When the id you pass matches several sessions (e.g. a short partial id that's a substring of more than one), it lists the candidates by directory and mtime; choose one with `resume <id> --pick <n>`. When the id names a session that was `/clear`ed and its pane now runs a later session, `resume` refuses and points at the pane and the later id (`--attach` jumps there, `--force` resumes the old transcript anyway)
 
@@ -176,6 +177,34 @@ claude-ls resume <id>                        then pick one back up
 
 `-p` narrows to one project and `--json` prints the findings. Run it at the start
 of the day and at check-ins.
+
+## Direct: what did I say to the others?
+
+When one session hands out work to others, it hears only what they report back. A
+message you type straight to one of them changes the plan without the coordinator
+knowing. `claude-ls direct` lists those messages, with each agent's answer:
+
+```
+claude-ls direct                           every agent, the last 12 hours
+claude-ls direct --since 2h
+claude-ls direct --since 2026-01-15T09:30 --json
+claude-ls direct 1a2b3c4d billing --full   these agents only, text uncut
+```
+
+- **Answer** — `‹` is the agent's last prose before your next message, so it can
+  still be a progress line while the agent works. When your first message in the
+  list is a bare "yes" or "2", `?` shows what the agent had just said. `--json`
+  carries that as `context` on every such message.
+- **Mid-turn messages count.** One sent while the agent is working is stored as a
+  `queued_command` attachment, not a user record.
+- **`(launch)`** marks a background agent's first prompt. `claude --bg "..."` run by
+  another agent is recorded exactly like one you typed, so treat it as unattributed.
+  A prompt given to `claude --bg --resume` has the same problem and no mark.
+- **Left out** — messages from other agents, slash commands, `!` commands, and the
+  session running the command (`--include-self` adds it). Claude sessions only, not
+  Codex.
+- **Window** — `--since` takes `30m`, `12h`, `2d`, `today`, `yesterday`, a date or a
+  local date and time. `-p` narrows by the directory the session worked in.
 
 ## Lineage across `/clear`
 

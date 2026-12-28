@@ -166,6 +166,7 @@ KNOWN_MODES = frozenset(
         "resolve",
         "who",
         "agents",
+        "direct",
         "lineage",
     }
 )
@@ -214,6 +215,23 @@ examples:
   claude-ls agents check --json            for a script"""
 
 
+# Shown by `direct --help`; the README's direct section says the same at more length.
+DIRECT_GUIDE = """\
+marks:    ›  what you sent      ‹  the agent's last words before your next message
+          ?  what it had just said, when your first message here is a bare "yes" or "2"
+          (launch)  a background agent's first prompt: another agent may have
+                    written it, and the transcript can't tell the two apart
+
+Leaves out messages from other agents, slash commands, `!` commands, and the
+session running this command.
+
+examples:
+  claude-ls direct                         every agent, the last 12 hours
+  claude-ls direct --since 2h
+  claude-ls direct --since 2026-01-15T09:30 --json
+  claude-ls direct 1a2b3c4d billing --full   these agents only, text uncut"""
+
+
 MODE_OVERVIEW = """\
 common:  info <id> · search <text> · last · resume <id>
 
@@ -221,7 +239,7 @@ modes by intent:
   one session     info (aka show, summary) · get · export · resume · lineage
   find sessions   list · search · sessions · here (aka find) · pending · who · agents (search)
   browse          browse · select · messages · last
-  reports         activity · resolve"""
+  reports         activity · direct · resolve"""
 
 
 def _agents_options(parser: argparse.ArgumentParser, suppress: bool = False) -> None:
@@ -874,6 +892,34 @@ def parse_args():
     )
     who_parser.add_argument(
         "--json", action="store_true", help="Output as JSON, one object per session"
+    )
+
+    direct_parser = subparsers.add_parser(
+        "direct",
+        help="What you typed to each agent since a given time, and what it answered",
+        description="Every message you typed straight to an agent since a given time, "
+        "with its answer: what a session coordinating the others would otherwise miss.",
+        epilog=DIRECT_GUIDE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    direct_parser.add_argument(
+        "sessions", nargs="*", help="Only these agents: id prefix, or text in the name"
+    )
+    direct_parser.add_argument(
+        "--since",
+        default="12h",
+        help="30m, 12h, 2d (whole days), today, yesterday, YYYY-MM-DD or "
+        "YYYY-MM-DDTHH:MM, local unless it carries an offset (default: 12h)",
+    )
+    direct_parser.add_argument(
+        "--project", "-p", help="Only sessions that worked in a directory containing the text"
+    )
+    direct_parser.add_argument("--full", action="store_true", help="Print whole messages")
+    direct_parser.add_argument(
+        "--include-self", action="store_true", help="Include the session running this command"
+    )
+    direct_parser.add_argument(
+        "--json", action="store_true", help="Output as JSON, one object per message, uncut"
     )
 
     agents_parser = subparsers.add_parser(
@@ -8607,6 +8653,204 @@ def agents_mode(args, console: Optional[Console]):
         emit(Text("◆ interactive session", style="dim"))
 
 
+@dataclass
+class DirectMessage:
+    session_id: str
+    name: str
+    cwd: str
+    sent_at: str  # ISO, local time
+    text: str
+    reply: str  # the agent's last prose before the next message, "" if none yet
+    context: str  # what the agent had just said, when `text` is small talk
+    launch: bool  # a background agent's first prompt, which another agent may have written
+    transcript: str
+
+
+def _typed_message(rec: Dict) -> str:
+    """The text a person sent, if `rec` is such a record, else ''.
+
+    A message sent while the agent is mid-turn is not a user record: it lands as a
+    `queued_command` attachment. `origin` says who sent either kind, so when it is
+    there it decides; transcripts from before it existed fall back to the shape of
+    the text, where a peer's message is told apart by its opening line."""
+    if rec.get("isSidechain") or rec.get("isMeta"):
+        return ""
+    att = rec.get("attachment")
+    if rec.get("type") == "attachment":
+        if not isinstance(att, dict) or att.get("type") != "queued_command" or att.get("isMeta"):
+            return ""
+        origin = att.get("origin")
+        if not isinstance(origin, dict) or origin.get("kind") != "human":
+            return ""
+        prompt = att.get("prompt")
+        text = _extract_text(prompt).strip() if isinstance(prompt, (str, list)) else ""
+        return "" if is_wrapper_text(text) else text
+    if rec.get("type") != "user":
+        return ""
+    origin = rec.get("origin")
+    if isinstance(origin, dict):
+        msg = rec.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if origin.get("kind") != "human" or not isinstance(content, (str, list)):
+            return ""
+        # Not `_human_prompt`, which drops a message that is only a pasted image.
+        text = _extract_text(content).strip()
+        return "" if is_wrapper_text(text) else text
+    text = _human_prompt(rec)
+    if text.startswith(("Another Claude session sent a message", "<cross-session")):
+        return ""
+    return text
+
+
+def _direct_messages(path: Path, since: float) -> List[DirectMessage]:
+    """Messages a person sent this session at or after `since`, oldest first.
+
+    Read backwards, so a long transcript costs only its recent end. Going that way,
+    the first prose met before each message is the last thing the agent said in
+    answer to it."""
+    out: List[DirectMessage] = []
+    later = ""  # the agent's latest prose between here and the message after this point
+    wants_context: Optional[DirectMessage] = None
+    for rec in _lines_backward(path, b'"timestamp"'):
+        kind = rec.get("type")
+        if kind not in ("user", "assistant", "attachment"):
+            continue
+        if kind == "assistant":
+            if rec.get("isSidechain") or (later and not wants_context):
+                continue
+            msg = rec.get("message")
+            text = _extract_text(msg.get("content") or "").strip() if isinstance(msg, dict) else ""
+            if text:
+                later = later or text
+                if wants_context:
+                    wants_context.context = text
+                    wants_context = None
+        when = _parse_ts(rec.get("timestamp") or "")
+        # The window is closed, but its oldest message may still need its question.
+        past = when is not None and when.timestamp() < since
+        if past and not wants_context:
+            break
+        if kind == "assistant":
+            continue
+        text = _typed_message(rec)
+        if not text:
+            continue
+        if past or when is None:
+            break
+        turn = rec.get("turnPosition")
+        wants_context = None
+        out.append(
+            DirectMessage(
+                session_id=rec.get("sessionId") or path.stem,
+                name="",
+                cwd=rec.get("cwd") or "",
+                sent_at=when.astimezone().isoformat(timespec="seconds"),
+                text=text,
+                reply=later,
+                context="",
+                launch=rec.get("sessionKind") == "bg"
+                and isinstance(turn, dict)
+                and turn.get("promptIndex") == 1,
+                transcript=str(path),
+            )
+        )
+        later = ""
+        if _is_small_talk(text):
+            wants_context = out[-1]
+    out.reverse()
+    return out
+
+
+def _parse_since_arg(value: str) -> float:
+    """`_parse_date_arg`, plus the finer steps a check-in needs: Nm, Nh and a time."""
+    m = re.fullmatch(r"(\d+)([mh])", value.strip().lower())
+    if m:
+        return time.time() - int(m[1]) * (60 if m[2] == "m" else 3600)
+    if re.match(r"\d{4}-\d\d-\d\d[T ]\d", value.strip()):
+        try:
+            return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            pass
+    since = _parse_date_arg(value)
+    if since is None:
+        print("--since needs a value", file=sys.stderr)
+        sys.exit(1)
+    return since
+
+
+def direct_mode(args, console: Optional[Console]):
+    """What a person typed to each agent, and the answers. An agent's own report to
+    a coordinating session doesn't mention these exchanges."""
+    since = _parse_since_arg(args.since)
+    me = None if args.include_self else _me_session_id(_live_registry())
+    # A message in the window was written in the window, so an older file has none.
+    paths = [
+        r.path
+        for r in iter_session_refs(args.base_dir, per_project=None)
+        if r.mtime >= since and r.path.stem != me
+    ]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        found = list(pool.map(lambda p: (p, _direct_messages(p, since)), paths))
+    groups: List[List[DirectMessage]] = []
+    for path, msgs in found:
+        if not msgs:
+            continue
+        name = session_name(path)
+        for m in msgs:
+            m.session_id, m.name = path.stem, name
+        if args.project and not any(args.project.lower() in m.cwd.lower() for m in msgs):
+            continue
+        if args.sessions and not any(
+            path.stem.startswith(q.lower()) or q.lower() in name.lower() for q in args.sessions
+        ):
+            continue
+        groups.append(msgs)
+    groups.sort(key=lambda g: datetime.fromisoformat(g[-1].sent_at), reverse=True)
+
+    if args.json:
+        print(json.dumps([asdict(m) for g in groups for m in g], indent=2))
+        return
+    now = datetime.now().astimezone()
+    start = datetime.fromtimestamp(since).astimezone()
+    total = sum(len(g) for g in groups)
+    print(
+        f"as of {now:%Y-%m-%d %H:%M %Z}; since {start:%m-%d %H:%M}: "
+        f"{total} message{'' if total == 1 else 's'} to {len(groups)} "
+        f"agent{'' if len(groups) == 1 else 's'}"
+    )
+    width = console.width if console else shutil.get_terminal_size((200, 40)).columns
+
+    def emit(line: Text) -> None:
+        if console and not args.no_color:
+            console.print(line, soft_wrap=True, highlight=False)
+        else:
+            print(line.plain)
+
+    def body(prefix: str, text: str, style: str) -> None:
+        room = max(20, width - len(prefix))
+        if args.full:
+            lines = text.splitlines()
+        else:
+            flat = " ".join(text.split())
+            lines = [flat if len(flat) <= room else flat[: room - 1] + "…"]
+        for i, line in enumerate(lines):
+            emit(Text((prefix if i == 0 else " " * len(prefix)) + line, style=style))
+
+    for g in groups:
+        head = Text(f"\n{g[0].session_id[:8]}", style="cyan")
+        head.append(f"  {g[0].name or '(unnamed)'}", style="bold")
+        head.append(f"  {_tilde(g[-1].cwd)}", style="dim")
+        emit(head)
+        for i, m in enumerate(g):
+            sent = datetime.fromisoformat(m.sent_at)
+            clock = f"{sent:%H:%M}" if sent.date() == now.date() else f"{sent:%m-%d %H:%M}"
+            # Further down, the answer just above already is the context.
+            if m.context and i == 0:
+                body(" " * (len(clock) + 3) + "? ", m.context, "dim")
+            body(f"  {clock} › " + ("(launch) " if m.launch else ""), m.text, "")
+            body(" " * (len(clock) + 3) + "‹ ", m.reply or "(no answer yet)", "green")
+
+
 # 256-color, not the 16 theme slots: themes remap those freely (one in use
 # here draws "red" as teal), and a refusal has to read as red.
 _ANSI = {"red": "38;5;196", "yellow": "38;5;214", "white": "1;38;5;231"}
@@ -9856,6 +10100,8 @@ def main():
         agents_check_mode(args)
     elif args.mode == "agents":
         agents_mode(args, console)
+    elif args.mode == "direct":
+        direct_mode(args, console)
     elif args.mode == "lineage":
         lineage_mode(args, console)
 
