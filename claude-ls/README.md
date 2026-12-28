@@ -191,8 +191,9 @@ claude-ls direct --since 2026-01-15T09:30 --json
 claude-ls direct 1a2b3c4d billing --full   these agents only, text uncut
 ```
 
-- **Answer** — `‹` is the agent's last prose before your next message, so it can
-  still be a progress line while the agent works. When your first message in the
+- **Answer** — `‹` is the agent's last prose before your next message, or before
+  another session's message starts a new turn. It can still be a progress line while
+  the agent works. When your first message in the
   list is a bare "yes" or "2", `?` shows what the agent had just said. `--json`
   carries that as `context` on every such message.
 - **Mid-turn messages count.** One sent while the agent is working is stored as a
@@ -200,11 +201,13 @@ claude-ls direct 1a2b3c4d billing --full   these agents only, text uncut
 - **`(launch)`** marks a background agent's first prompt. `claude --bg "..."` run by
   another agent is recorded exactly like one you typed, so treat it as unattributed.
   A prompt given to `claude --bg --resume` has the same problem and no mark.
-- **Left out** — messages from other agents, slash commands, `!` commands, and the
+- **Left out** — messages from other agents, `claude -p` prompts, slash commands, `!` commands, and the
   session running the command (`--include-self` adds it). Claude sessions only, not
   Codex.
 - **Forks** — a forked session's transcript opens with a copy of its parent's, so a
-  message found in both is listed once, under the parent.
+  message found in both is listed once, under the parent. Which one is the parent
+  comes from the hook log, then file creation time; on Linux without the hook log it
+  is a guess.
 - **Window** — `--since` takes `30m`, `12h`, `2d`, `today`, `yesterday`, a date or a
   local date and time. `-p` narrows by the directory the session worked in.
 

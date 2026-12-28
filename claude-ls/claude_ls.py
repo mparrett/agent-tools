@@ -8676,6 +8676,10 @@ def _typed_message(rec: Dict) -> str:
     the text, where a peer's message is told apart by its opening line."""
     if rec.get("isSidechain") or rec.get("isMeta"):
         return ""
+    # `claude -p`: a script's prompt, or another agent's. Not `promptSource`, whose
+    # "sdk" covers messages typed in the desktop app too.
+    if rec.get("entrypoint") == "sdk-cli":
+        return ""
     att = rec.get("attachment")
     if rec.get("type") == "attachment":
         if not isinstance(att, dict) or att.get("type") != "queued_command" or att.get("isMeta"):
@@ -8701,6 +8705,20 @@ def _typed_message(rec: Dict) -> str:
     if text.startswith(("Another Claude session sent a message", "<cross-session")):
         return ""
     return text
+
+
+def _starts_peer_turn(rec: Dict) -> bool:
+    """Did another session's message start a new turn? What the agent says next
+    answers that session. A subagent's hand-back is a peer record too, but it is the
+    agent's own work returning, often just before the real answer. A peer message
+    queued mid-turn is an attachment, and the turn it lands in is still the old one."""
+    origin = rec.get("origin")
+    return (
+        rec.get("type") == "user"
+        and isinstance(origin, dict)
+        and origin.get("kind") == "peer"
+        and "handback" not in origin
+    )
 
 
 def _last_prose(lines: List[str]) -> str:
@@ -8743,7 +8761,15 @@ def _direct_messages(path: Path, since: float) -> List[DirectMessage]:
                     rec = json.loads(line)
                 except ValueError:
                     continue
-                text = _typed_message(rec) if isinstance(rec, dict) else ""
+                if not isinstance(rec, dict):
+                    continue
+                if open_msg and _starts_peer_turn(rec):
+                    answer = _last_prose(said)
+                    if answer:
+                        open_msg.reply = answer
+                        open_msg = None
+                    continue
+                text = _typed_message(rec)
                 if not text:
                     continue
                 if open_msg:
@@ -8787,7 +8813,8 @@ def _drop_copied_messages(
             st = path.stat()
         except OSError:
             return (path.stem != me, True, 0.0)
-        # Linux has no birth time here; the mtime then only breaks a tie.
+        # Without the hook log every session looks unforked, and without a birth
+        # time (Linux) the mtime decides: then the owner is a guess.
         return (path.stem != me, is_fork(path.stem), getattr(st, "st_birthtime", st.st_mtime))
 
     seen: Set[str] = set()

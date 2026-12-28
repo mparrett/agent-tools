@@ -4746,6 +4746,7 @@ def test_direct_leaves_out_everything_a_person_did_not_type(tmp_path):
         tmp_path / "s.jsonl",
         [
             _sent_user("from a peer", ts, origin={"kind": "peer"}),
+            _sent_user("scripted claude -p", ts, entrypoint="sdk-cli"),
             _sent_user("Another Claude session sent a message:\nhi", ts),
             _sent_user("<task-notification>x", ts, origin={"kind": "task-notification"}),
             _sent_user("<command-message>loop</command-message>", ts),
@@ -4796,6 +4797,29 @@ def test_direct_reads_past_a_compaction_summary_stamped_before_the_window(tmp_pa
     )
     (m,) = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
     assert (m.text, m.reply) == ("use the v2 API", "carrying on")
+
+
+def test_direct_answer_ends_where_another_sessions_turn_begins(tmp_path):
+    ts = "2026-11-18T10:00:00Z"
+    peer = {"kind": "peer"}
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("which API?", ts, **_HUMAN),
+            _said("checking", ts),
+            _sent_user("report", ts, isMeta=True, origin={**peer, "handback": True}),
+            _queued("queued by a peer", ts, kind="peer"),
+            _said("v2, because it pages", ts),
+            _sent_user("run the tests", ts, isMeta=True, origin=peer),
+            _said("Acknowledged, starting the tests", ts),
+            _sent_user("thanks for that, and the docs?", ts, **_HUMAN),
+            _sent_user("one more from a peer", ts, isMeta=True, origin=peer),
+            _said("docs done", ts),
+        ],
+    )
+    got = cl._direct_messages(f, _epoch("2026-11-18T09:00:00Z"))
+    # The second message had no answer when the peer wrote, so it stays open.
+    assert [m.reply for m in got] == ["v2, because it pages", "docs done"]
 
 
 def test_direct_lists_a_forks_copied_messages_once_under_the_parent(tmp_path, monkeypatch, capsys):
