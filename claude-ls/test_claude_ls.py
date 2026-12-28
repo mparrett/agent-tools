@@ -4935,6 +4935,10 @@ def test_session_color_is_the_chosen_one_else_picked_and_unlike_the_one_above(tm
     pink = cl._SESSION_COLORS["pink"]
     assert cl._session_color(colored("green", "pink")) == pink
     assert cl._session_color(colored("pink"), avoid=pink) == pink
+    far = colored("pink")
+    with open(far, "a") as fh:
+        fh.write((json.dumps(_said("x" * 1000, "x")) + "\n") * 5000)
+    assert far.stat().st_size > cl._NAME_MAX_BYTES and cl._session_color(far) == pink
     picked = cl._session_color(colored())
     assert picked == cl._session_color(colored("pink", "default"))
     assert picked in cl._SESSION_COLORS.values()

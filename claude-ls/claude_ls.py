@@ -8870,7 +8870,9 @@ def _session_color(path: Path, avoid: str = "") -> str:
     """The color the person gave this session with /color, else one picked from its
     id, so it keeps it between runs. A picked color steps past `avoid`, the color of
     the session above; a chosen one never changes."""
-    for rec in _lines_backward(path, b'"agent-color"', max_bytes=_NAME_MAX_BYTES):
+    # No byte limit, unlike `session_name`: titles are re-appended as a session goes
+    # on, but a color can be written once and end up hundreds of megabytes back.
+    for rec in _lines_backward(path, b'"agent-color"'):
         if rec.get("type") == "agent-color":
             chosen = _SESSION_COLORS.get(str(rec.get("agentColor")))
             if chosen:
