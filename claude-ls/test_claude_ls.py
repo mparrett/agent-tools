@@ -4972,6 +4972,44 @@ def test_last_sent_skips_tool_results_meta_and_wrappers(tmp_path):
     assert cl._last_sent(f) == ("the real last one", "2026-11-18T11:00:00Z")
 
 
+def test_last_sent_counts_a_message_sent_while_the_agent_was_working(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("fix the login", "2026-11-18T10:00:00Z", **_HUMAN),
+            _queued("and the logout", "2026-11-18T10:05:00Z"),
+            _queued("yes", "2026-11-18T10:06:00Z"),
+            _queued("from a peer", "2026-11-18T10:07:00Z", kind="peer"),
+            _queued("<task-notification>x", "2026-11-18T10:08:00Z", kind="task-notification"),
+        ],
+    )
+    assert cl._last_sent(f) == ("and the logout", "2026-11-18T10:06:00Z")
+
+
+@pytest.mark.parametrize(
+    "before, ask", [(["fix the login"], "fix the login"), (["go"], "go"), ([], "")]
+)
+@pytest.mark.parametrize("images", ["[Image #1]", "[Image #1] [Image #2]"])
+def test_last_sent_takes_the_time_of_pasted_images_but_not_their_text(
+    tmp_path, before, ask, images
+):
+    recs = [_sent_user(b, "2026-11-18T10:00:00Z", **_HUMAN) for b in before]
+    recs.append(_sent_user(images, "2026-11-18T10:05:00Z", **_HUMAN))
+    f = _sent_jsonl(tmp_path / "s.jsonl", recs)
+    assert cl._last_sent(f) == (ask, "2026-11-18T10:05:00Z")
+
+
+def test_last_sent_keeps_words_sent_with_an_image_and_skips_scripted_prompts(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("[Image #1] why is this red?", "2026-11-18T10:00:00Z", **_HUMAN),
+            _sent_user("from claude -p", "2026-11-18T10:05:00Z", entrypoint="sdk-cli"),
+        ],
+    )
+    assert cl._last_sent(f) == ("[Image #1] why is this red?", "2026-11-18T10:00:00Z")
+
+
 def test_last_sent_finds_a_prompt_split_across_chunks(tmp_path):
     noise = [
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "y" * 200}]}}
