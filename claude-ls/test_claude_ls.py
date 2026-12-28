@@ -4972,6 +4972,31 @@ def test_last_sent_skips_tool_results_meta_and_wrappers(tmp_path):
     assert cl._last_sent(f) == ("the real last one", "2026-11-18T11:00:00Z")
 
 
+def test_last_sent_counts_a_message_sent_while_the_agent_was_working(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("fix the login", "2026-11-18T10:00:00Z", **_HUMAN),
+            _queued("and the logout", "2026-11-18T10:05:00Z"),
+            _queued("yes", "2026-11-18T10:06:00Z"),
+            _queued("from a peer", "2026-11-18T10:07:00Z", kind="peer"),
+            _queued("<task-notification>x", "2026-11-18T10:08:00Z", kind="task-notification"),
+        ],
+    )
+    assert cl._last_sent(f) == ("and the logout", "2026-11-18T10:06:00Z")
+
+
+def test_last_sent_takes_the_time_of_a_lone_image_but_not_its_text(tmp_path):
+    f = _sent_jsonl(
+        tmp_path / "s.jsonl",
+        [
+            _sent_user("fix the login", "2026-11-18T10:00:00Z", **_HUMAN),
+            _sent_user("[Image #1]", "2026-11-18T10:05:00Z", **_HUMAN),
+        ],
+    )
+    assert cl._last_sent(f) == ("fix the login", "2026-11-18T10:05:00Z")
+
+
 def test_last_sent_finds_a_prompt_split_across_chunks(tmp_path):
     noise = [
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "y" * 200}]}}

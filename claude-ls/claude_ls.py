@@ -8245,9 +8245,9 @@ def _human_prompt(rec: Dict) -> str:
 
 
 def _lines_backward(
-    path: Path, needle: bytes, chunk: int = 256 * 1024, max_bytes: Optional[int] = None
+    path: Path, *needles: bytes, chunk: int = 256 * 1024, max_bytes: Optional[int] = None
 ) -> Iterator[Dict]:
-    """Records containing `needle`, newest first, read from the end in chunks so a
+    """Records containing any of `needles`, newest first, read from the end in chunks so a
     long transcript is never read whole. Stops after `max_bytes`, if given."""
     try:
         fh = open(path, "rb")
@@ -8266,7 +8266,7 @@ def _lines_backward(
             # The first piece may be the tail of a line that began earlier.
             carry = lines.pop(0) if pos > 0 else b""
             for ln in reversed(lines):
-                if needle not in ln:
+                if not any(n in ln for n in needles):
                     continue
                 try:
                     rec = json.loads(ln)
@@ -8285,18 +8285,22 @@ def _last_sent(path: Path, chunk: int = 256 * 1024, max_prompts: int = 20) -> Tu
 
     The two can come from different messages: a "yes" an hour after the real ask
     is when you last spoke, but the ask is what the agent is working on. After
-    `max_prompts` small-talk replies the newest of them stands in."""
+    `max_prompts` small-talk replies the newest of them stands in.
+
+    Counts a message sent while the agent was working, like `direct` does. An image
+    on its own is a message, but says nothing to show as the ask."""
     first_text, first_ts, seen = "", "", 0
-    for rec in _lines_backward(path, b'"user"', chunk):
-        text = _human_prompt(rec)
+    for rec in _lines_backward(path, b'"user"', b'"queued_command"', chunk=chunk):
+        text = _typed_message(rec)
         if not text:
             continue
         text = text.replace("\n", " ")
         if not seen:
             first_text, first_ts = text, rec.get("timestamp") or ""
         seen += 1
-        if not _is_small_talk(text) or seen >= max_prompts:
-            return (first_text if _is_small_talk(text) else text), first_ts
+        ask = not _is_small_talk(text) and not is_placeholder_text(text)
+        if ask or seen >= max_prompts:
+            return (text if ask else first_text), first_ts
     return first_text, first_ts
 
 
