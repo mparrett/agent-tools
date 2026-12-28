@@ -191,6 +191,9 @@ claude-ls direct --since 2026-01-15T09:30 --json
 claude-ls direct 1a2b3c4d billing --full   these agents only, text uncut
 ```
 
+- **Color** — in a terminal each session's header is a bar in the color you gave it
+  with `/color`, or one picked from its id, and your messages match it. Piped output
+  is plain.
 - **Answer** — `‹` is the agent's last prose before your next message, or before
   another session's message starts a new turn. It can still be a progress line while
   the agent works. When your first message in the

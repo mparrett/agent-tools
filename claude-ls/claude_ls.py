@@ -8844,6 +8844,35 @@ def _parse_since_arg(value: str) -> float:
     return since
 
 
+# 256-color for the same reason as `_ANSI`: a theme can make two of the 16 slots
+# look alike. All light enough for black text. Keyed by the names `/color` stores.
+_SESSION_COLORS = {
+    "red": "color(210)",
+    "blue": "color(111)",
+    "green": "color(114)",
+    "yellow": "color(221)",
+    "purple": "color(141)",
+    "orange": "color(215)",
+    "pink": "color(218)",
+    "cyan": "color(80)",
+}
+
+
+def _session_color(path: Path, avoid: str = "") -> str:
+    """The color the person gave this session with /color, else one picked from its
+    id, so it keeps it between runs. A picked color steps past `avoid`, the color of
+    the session above; a chosen one never changes."""
+    for rec in _lines_backward(path, b'"agent-color"', max_bytes=_NAME_MAX_BYTES):
+        if rec.get("type") == "agent-color":
+            chosen = _SESSION_COLORS.get(str(rec.get("agentColor")))
+            if chosen:
+                return chosen
+            break  # "default": they cleared it
+    palette = list(_SESSION_COLORS.values())
+    i = int(hashlib.sha256(path.stem.encode()).hexdigest()[:8], 16) % len(palette)
+    return palette[i] if palette[i] != avoid else palette[(i + 1) % len(palette)]
+
+
 def direct_mode(args, console: Optional[Console]):
     """What a person typed to each agent, and the answers. An agent's own report to
     a coordinating session doesn't mention these exchanges."""
@@ -8889,7 +8918,7 @@ def direct_mode(args, console: Optional[Console]):
         else:
             print(line.plain)
 
-    def body(prefix: str, text: str, style: str) -> None:
+    def body(prefix: str, text: str, style: str = "") -> None:
         room = max(20, width - len(prefix))
         if args.full:
             lines = text.splitlines()
@@ -8899,10 +8928,18 @@ def direct_mode(args, console: Optional[Console]):
         for i, line in enumerate(lines):
             emit(Text((prefix if i == 0 else " " * len(prefix)) + line, style=style))
 
+    # A bar only where it shows: in a pipe its padding would be trailing spaces.
+    bars = bool(console and console.is_terminal and not args.no_color)
+    color = ""
     for g in groups:
-        head = Text(f"\n{g[0].session_id[:8]}", style="cyan")
-        head.append(f"  {g[0].name or '(unnamed)'}", style="bold")
-        head.append(f"  {_tilde(g[-1].cwd)}", style="dim")
+        head = Text(f"{g[0].session_id[:8]}  ")
+        head.append(g[0].name or "(unnamed)", style="bold")
+        head.append(f"  {_tilde(g[-1].cwd)}")
+        if bars:
+            color = _session_color(Path(g[0].transcript), avoid=color)
+            head.style = f"black on {color}"
+            head.truncate(width, overflow="ellipsis", pad=True)
+        emit(Text(""))
         emit(head)
         for i, m in enumerate(g):
             sent = datetime.fromisoformat(m.sent_at)
@@ -8910,8 +8947,9 @@ def direct_mode(args, console: Optional[Console]):
             # Further down, the answer just above already is the context.
             if m.context and i == 0:
                 body(" " * (len(clock) + 3) + "? ", m.context, "dim")
-            body(f"  {clock} › " + ("(launch) " if m.launch else ""), m.text, "")
-            body(" " * (len(clock) + 3) + "‹ ", m.reply or "(no answer yet)", "green")
+            you = f"  {clock} › " + ("(launch) " if m.launch else "")
+            body(you, m.text, f"bold {color}" if bars else "")
+            body(" " * (len(clock) + 3) + "‹ ", m.reply or "(no answer yet)")
 
 
 # 256-color, not the 16 theme slots: themes remap those freely (one in use
