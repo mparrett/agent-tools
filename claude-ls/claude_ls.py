@@ -8287,20 +8287,24 @@ def _last_sent(path: Path, chunk: int = 256 * 1024, max_prompts: int = 20) -> Tu
     is when you last spoke, but the ask is what the agent is working on. After
     `max_prompts` small-talk replies the newest of them stands in.
 
-    Counts a message sent while the agent was working, like `direct` does. An image
-    on its own is a message, but says nothing to show as the ask."""
+    Counts what `direct` counts: a message sent while the agent was working too, but
+    not a `claude -p` prompt, which a script sent. Pasted images on their own set the
+    time, and are never shown as the ask."""
     first_text, first_ts, seen = "", "", 0
     for rec in _lines_backward(path, b'"user"', b'"queued_command"', chunk=chunk):
         text = _typed_message(rec)
         if not text:
             continue
         text = text.replace("\n", " ")
-        if not seen:
-            first_text, first_ts = text, rec.get("timestamp") or ""
+        words = re.sub(r"\[[^\]]*\]", " ", text).strip()  # without "[Image #1]"
+        first_ts = first_ts or rec.get("timestamp") or ""
+        if words:
+            first_text = first_text or text
         seen += 1
-        ask = not _is_small_talk(text) and not is_placeholder_text(text)
-        if ask or seen >= max_prompts:
-            return (text if ask else first_text), first_ts
+        if words and not _is_small_talk(words):
+            return text, first_ts
+        if seen >= max_prompts:
+            break
     return first_text, first_ts
 
 
